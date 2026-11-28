@@ -1,0 +1,66 @@
+# How Wikidata classes map to entry kinds, domains and regions (PRD ED-8).
+#
+# kind is one of: moment, process, creation, period.
+# domain is one of the domain slugs listed under [domains].
+# Items whose classes are not listed get kind from their dates and need a
+# domain assigned in review. Hand corrections are stored as overrides and are
+# never overwritten by later runs.
+
+[domains]
+prehistory = "Human origins and prehistory"
+politics = "Politics and government"
+war = "War and conflict"
+science = "Science and discovery"
+technology = "Technology and invention"
+medicine = "Medicine and health"
+religion = "Religion and philosophy"
+arts = "Art, literature, music and architecture"
+economy = "Economy, trade and work"
+exploration = "Exploration and migration"
+society = "Society, rights and law"
+communication = "Communication and media"
+agriculture = "Agriculture, food and daily life"
+environment = "Environment and disasters"
+culture = "Sport, entertainment and culture"
+
+# Wikidata continent QID -> region name.
+[regions]
+Q15 = "Africa"
+Q48 = "Asia"
+Q46 = "Europe"
+Q49 = "North America"
+Q18 = "South America"
+Q538 = "Oceania"
+Q3960 = "Oceania"
+Q51 = "Antarctica"
+
+# Wikidata class QID -> { kind, domain }. Either key may be omitted.
+[classes]
+Q198 = { kind = "process", domain = "war", label = "war" }
+Q178561 = { kind = "moment", domain = "war", label = "battle" }
+Q1261499 = { kind = "moment", domain = "war", label = "naval battle" }
+Q188055 = { kind = "moment", domain = "war", label = "siege" }
+Q131569 = { kind = "moment", domain = "politics", label = "treaty" }
+Q10931 = { kind = "process", domain = "politics", label = "revolution" }
+Q7755 = { kind = "creation", domain = "society", label = "constitution" }
+Q7748 = { kind = "creation", domain = "society", label = "law" }
+Q49773 = { kind = "process", domain = "society", label = "social movement" }
+Q3024240 = { kind = "period", domain = "politics", label = "historical country" }
+Q48349 = { kind = "period", domain = "politics", label = "empire" }
+Q164950 = { kind = "period", domain = "politics", label = "dynasty" }
+Q11514315 = { kind = "period", label = "historical period" }
+Q8065 = { kind = "moment", domain = "environment", label = "natural disaster" }
+Q7944 = { kind = "moment", domain = "environment", label = "earthquake" }
+Q3241045 = { kind = "process", domain = "medicine", label = "disease outbreak" }
+Q44512 = { kind = "process", domain = "medicine", label = "epidemic" }
+Q12184 = { kind = "process", domain = "medicine", label = "pandemic" }
+Q11016 = { kind = "creation", domain = "technology", label = "technology" }
+Q39546 = { kind = "creation", domain = "technology", label = "tool" }
+Q571 = { kind = "creation", domain = "arts", label = "book" }
+Q7725634 = { kind = "creation", domain = "arts", label = "literary work" }
+Q3305213 = { kind = "creation", domain = "arts", label = "painting" }
+Q838948 = { kind = "creation", domain = "arts", label = "work of art" }
+Q41176 = { kind = "creation", domain = "arts", label = "building" }
+Q9174 = { kind = "creation", domain = "religion", label = "religion" }
+Q5389 = { kind = "moment", domain = "culture", label = "Olympic Games" }
+Q2401485 = { kind = "process", domain = "exploration", label = "expedition" }

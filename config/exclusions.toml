@@ -1,0 +1,85 @@
+# Exclusion list for the broad discovery sweep (PRD ED-4).
+#
+# The sweep includes every well-known dated item, then drops anything listed
+# here. Edit freely: changes apply on the next run of `python -m anthology sweep`.
+#
+# [[class]] entries exclude items whose "instance of" (P31) is the given
+# Wikidata class. Check a QID at https://www.wikidata.org/wiki/<QID>.
+# [[title_pattern]] entries exclude items whose English label matches the
+# regular expression (case-insensitive).
+
+[[class]]
+qid = "Q5"
+label = "human (people are a separate layer)"
+
+[[class]]
+qid = "Q16521"
+label = "taxon (species)"
+
+[[class]]
+qid = "Q11344"
+label = "chemical element"
+
+[[class]]
+qid = "Q523"
+label = "star"
+
+[[class]]
+qid = "Q318"
+label = "galaxy"
+
+[[class]]
+qid = "Q3863"
+label = "asteroid"
+
+[[class]]
+qid = "Q5107"
+label = "continent"
+
+[[class]]
+qid = "Q27020041"
+label = "sports season"
+
+[[class]]
+qid = "Q11424"
+label = "film"
+
+[[class]]
+qid = "Q5398426"
+label = "television series"
+
+[[class]]
+qid = "Q21191270"
+label = "television series episode"
+
+[[class]]
+qid = "Q482994"
+label = "album"
+
+[[class]]
+qid = "Q7889"
+label = "video game"
+
+[[class]]
+qid = "Q4167410"
+label = "Wikimedia disambiguation page"
+
+[[class]]
+qid = "Q13406463"
+label = "Wikimedia list article"
+
+[[class]]
+qid = "Q4167836"
+label = "Wikimedia category"
+
+[[title_pattern]]
+pattern = "\\bby-election\\b"
+label = "minor elections"
+
+[[title_pattern]]
+pattern = "^\\d{4}[–-]\\d{2,4} .*\\bseason$"
+label = "sports seasons not typed as such"
+
+[[title_pattern]]
+pattern = "^list of\\b"
+label = "list articles"
