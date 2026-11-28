@@ -1,0 +1,171 @@
+"""Command line: python -m anthology <command>."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from pathlib import Path
+from typing import Optional, Sequence
+
+from . import db, export, scoring, signals, wikidata
+from .config import Settings, load_settings
+from .exclusions import ExclusionList
+from .httpclient import HttpClient
+
+
+def make_client(settings: Settings) -> HttpClient:
+    h = settings.http
+    ua = h.full_user_agent()
+    if ua == h.user_agent:
+        logging.getLogger(__name__).warning(
+            "no contact in the User-Agent; set [http] contact in config/settings.toml "
+            "or ANTHOLOGY_CONTACT (Wikimedia asks for one)"
+        )
+    return HttpClient(
+        ua,
+        min_interval=h.min_interval_seconds,
+        max_retries=h.max_retries,
+        backoff_base=h.backoff_base_seconds,
+        timeout=h.timeout_seconds,
+    )
+
+
+def clip_slices(slices: list[tuple[int, int]], lo: Optional[int], hi: Optional[int]) -> list[tuple[int, int]]:
+    out = []
+    for a, b in slices:
+        a2 = max(a, lo) if lo is not None else a
+        b2 = min(b, hi) if hi is not None else b
+        if a2 < b2:
+            out.append((a2, b2))
+    return out
+
+
+def write_report(settings: Settings, conn, run_id: int) -> Path:
+    report = db.run_report(conn, run_id)
+    settings.report_dir.mkdir(parents=True, exist_ok=True)
+    path = settings.report_dir / f"run-{run_id}.json"
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=1))
+    return path
+
+
+def print_report_summary(report: dict) -> None:
+    print(f"run {report['run_id']} ({report['channel']}): {report['status']}")
+    for ch, data in report["channels"].items():
+        c = data["counts"]
+        print(f"  {ch}: {c['new']} new, {c['changed']} changed, {c['unchanged']} unchanged, {c['rejected']} rejected")
+    if report["failed_slices"]:
+        print(f"  failed slices: {', '.join(s['slice'] for s in report['failed_slices'])}")
+
+
+def _parse_value(text: str):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="anthology", description="Glyde Anthology event pipeline")
+    parser.add_argument("--config", type=Path, help="config directory (default: ./config)")
+    parser.add_argument("--db", type=Path, help="database path (overrides settings.toml)")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("sweep", help="D1: broad Wikidata sweep")
+    p.add_argument("--fresh", action="store_true", help="start a new run instead of resuming an unfinished one")
+    p.add_argument("--from", dest="from_year", type=int, help="only sweep from this astronomical year")
+    p.add_argument("--to", dest="to_year", type=int, help="only sweep up to (not including) this year")
+
+    p = sub.add_parser("signals", help="fetch page views and inbound links")
+    p.add_argument("--force", action="store_true", help="refresh even recently updated events")
+    p.add_argument("--limit", type=int)
+
+    sub.add_parser("score", help="compute significance, tiers and status")
+
+    p = sub.add_parser("export", help="write per-era JSON for the app")
+    p.add_argument("--out", type=Path)
+    p.add_argument("--include-unreviewed", action="store_true")
+
+    p = sub.add_parser("backup", help="dump the whole database to one JSON file")
+    p.add_argument("path", type=Path, nargs="?")
+
+    p = sub.add_parser("report", help="show a run report")
+    p.add_argument("--run", type=int, help="run id (default: latest)")
+
+    p = sub.add_parser("override", help="manually set a field; automated runs never overwrite it")
+    p.add_argument("qid")
+    p.add_argument("field", help=f"one of {sorted(db.OVERRIDABLE | {'start', 'end'})}")
+    p.add_argument("value", nargs="?", help="JSON value (e.g. 1, \"approved\", [\"Asia\"])")
+    p.add_argument("--clear", action="store_true", help="remove the override instead")
+
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
+    settings = load_settings(args.config)
+    conn = db.connect(args.db or settings.database)
+
+    if args.command == "sweep":
+        exclusions = ExclusionList.load(settings.config_dir / "exclusions.toml")
+        slices = clip_slices(settings.sweep.slices, args.from_year, args.to_year)
+        result = wikidata.sweep(
+            conn, make_client(settings), settings, exclusions,
+            resume=not args.fresh, slices=slices, progress=print,
+        )
+        path = write_report(settings, conn, result.run_id)
+        print_report_summary(db.run_report(conn, result.run_id))
+        print(f"report: {path}")
+        return 1 if result.slices_failed else 0
+
+    if args.command == "signals":
+        r = signals.enrich(conn, make_client(settings), settings, force=args.force, limit=args.limit, progress=print)
+        print(f"signals: {r.updated} updated, {r.failed} failed")
+        return 0
+
+    if args.command == "score":
+        r = scoring.score_all(conn, settings.scoring)
+        print(f"scored {r.scored} events; tiers {dict(sorted(r.tiers.items()))}; statuses {dict(r.statuses)}")
+        return 0
+
+    if args.command == "export":
+        index = export.export_app(conn, args.out or settings.export_dir, include_unreviewed=args.include_unreviewed)
+        print(f"exported {index['counts']['events']} events to {args.out or settings.export_dir}")
+        return 0
+
+    if args.command == "backup":
+        path = args.path or settings.database.with_suffix(".backup.json")
+        export.export_backup(conn, path)
+        print(f"backup written to {path}")
+        return 0
+
+    if args.command == "report":
+        run_id = args.run
+        if run_id is None:
+            row = conn.execute("SELECT MAX(id) AS id FROM runs").fetchone()
+            if row["id"] is None:
+                print("no runs yet")
+                return 1
+            run_id = row["id"]
+        report = db.run_report(conn, run_id)
+        print_report_summary(report)
+        return 0
+
+    if args.command == "override":
+        if args.clear:
+            db.clear_override(conn, args.qid, args.field)
+        else:
+            if args.value is None:
+                parser.error("override needs a value (or --clear)")
+            try:
+                db.set_override(conn, args.qid, args.field, _parse_value(args.value))
+            except ValueError as exc:
+                parser.error(str(exc))
+        conn.commit()
+        print(f"{'cleared' if args.clear else 'set'} {args.field} on {args.qid}")
+        return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

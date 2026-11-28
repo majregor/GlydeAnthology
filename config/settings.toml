@@ -1,0 +1,75 @@
+# Pipeline settings. Paths are relative to the repository root.
+
+[paths]
+database = "data/anthology.db"
+export_dir = "export"
+report_dir = "data/reports"
+
+[http]
+# Wikimedia asks for a descriptive User-Agent with contact details (NF-1).
+# Put a URL or email here, or set the ANTHOLOGY_CONTACT environment variable.
+contact = ""
+user_agent = "GlydeAnthology/0.1 (personal history timeline)"
+min_interval_seconds = 1.0
+max_retries = 3
+backoff_base_seconds = 2.0
+timeout_seconds = 70
+
+[sweep]
+# Only items with at least this many Wikimedia sitelinks are candidates.
+min_sitelinks = 30
+# Items fetched per detail query.
+detail_batch_size = 50
+# A slice that still fails after retries is split in two until it is narrower
+# than this many years; then it is recorded as failed and the run continues.
+min_slice_years = 1
+
+# Time slices, as astronomical years (1 BCE = 0). Each [[sweep.slices]] block
+# covers [from, to) in steps of `step` years.
+[[sweep.slices]]
+from = -4000000
+to = -100000
+step = 3900000
+
+[[sweep.slices]]
+from = -100000
+to = -10000
+step = 90000
+
+[[sweep.slices]]
+from = -10000
+to = -1000
+step = 1000
+
+[[sweep.slices]]
+from = -1000
+to = 1800
+step = 100
+
+[[sweep.slices]]
+from = 1800
+to = 1900
+step = 10
+
+[[sweep.slices]]
+from = 1900
+to = 2031
+step = 5
+
+[signals]
+# Wikipedia page views are averaged over this many recent full months; the
+# median month is used so news spikes do not dominate.
+pageview_months = 24
+# Skip events whose signals were refreshed within this many days.
+refresh_after_days = 30
+
+[scoring]
+# S = w_languages*languages + w_views*views + w_lists*lists + w_links*links
+w_languages = 0.4
+w_views = 0.3
+w_lists = 0.2
+w_links = 0.1
+# Final rank = bucket_weight * percentile within (era, region) + (1 - bucket_weight) * global S
+bucket_weight = 0.5
+tier1_size = 500
+tier2_size = 5000

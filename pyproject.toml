@@ -1,0 +1,19 @@
+[project]
+name = "glyde-anthology"
+version = "0.1.0"
+description = "Pipeline that discovers, scores and exports pivotal events in human history"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+anthology = "anthology.cli:main"
+
+[tool.setuptools]
+packages = ["anthology"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

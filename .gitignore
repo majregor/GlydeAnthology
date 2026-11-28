@@ -1,2 +1,7 @@
 /.env
 /.envrc
+/data/
+/export/
+__pycache__/
+/.venv/
+/.pytest_cache/
