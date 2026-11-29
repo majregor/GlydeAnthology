@@ -57,6 +57,21 @@ class SignalSettings:
 
 
 @dataclass
+class CoverageSettings:
+    # A grid cell with fewer events than this is flagged as thin.
+    thin_cell_min: int = 5
+    # Every inhabited continent's share of Tier 1 and 2 events.
+    min_region_share_tier12: float = 0.08
+    # Share of Tier 1 events that start before `early_before_year`.
+    min_early_share_tier1: float = 0.30
+    early_before_year: int = 1500
+    # Tier 1 events every domain should have.
+    min_domain_tier1: int = 15
+    # Regions that do not count as inhabited continents for the share target.
+    uninhabited_regions: list[str] = field(default_factory=lambda: ["Antarctica"])
+
+
+@dataclass
 class ClassInfo:
     kind: str | None = None
     domain: str | None = None
@@ -76,6 +91,7 @@ class Settings:
     regions: dict[str, str]
     classes: dict[str, ClassInfo]
     config_dir: Path
+    coverage: CoverageSettings = field(default_factory=CoverageSettings)
 
 
 def expand_slices(blocks: list[dict]) -> list[tuple[int, int]]:
@@ -111,6 +127,7 @@ def load_settings(config_dir: Path | str | None = None) -> Settings:
     sweep = SweepSettings(slices=slices, **sweep_raw)
     scoring = ScoringSettings(**raw.get("scoring", {}))
     signals = SignalSettings(**raw.get("signals", {}))
+    coverage = CoverageSettings(**raw.get("coverage", {}))
 
     domains = dict(classes_raw.get("domains", {}))
     classes: dict[str, ClassInfo] = {}
@@ -139,4 +156,5 @@ def load_settings(config_dir: Path | str | None = None) -> Settings:
         regions=dict(classes_raw.get("regions", {})),
         classes=classes,
         config_dir=cdir,
+        coverage=coverage,
     )

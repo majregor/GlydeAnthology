@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from . import db, export, scoring, signals, wikidata
+from . import coverage, db, discovery, export, scoring, signals, wikidata
 from .config import Settings, load_settings
 from .exclusions import ExclusionList
 from .httpclient import HttpClient
@@ -57,6 +57,14 @@ def print_report_summary(report: dict) -> None:
         print(f"  {ch}: {c['new']} new, {c['changed']} changed, {c['unchanged']} unchanged, {c['rejected']} rejected")
     if report["failed_slices"]:
         print(f"  failed slices: {', '.join(s['slice'] for s in report['failed_slices'])}")
+    if report.get("unresolved"):
+        print(f"  {len(report['unresolved'])} titles without a Wikidata item went to the review queue")
+
+
+def write_coverage(settings: Settings, conn) -> None:
+    path, report = coverage.write_coverage(conn, settings)
+    missed = report["targets_missed"]
+    print(f"coverage: {len(report['thin_cells'])} thin cells, {len(missed)} targets missed; {path}")
 
 
 def _parse_value(text: str):
@@ -77,6 +85,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--fresh", action="store_true", help="start a new run instead of resuming an unfinished one")
     p.add_argument("--from", dest="from_year", type=int, help="only sweep from this astronomical year")
     p.add_argument("--to", dest="to_year", type=int, help="only sweep up to (not including) this year")
+
+    for name, help_text in (
+        ("timelines", "D2: events linked from timeline articles and year and century pages"),
+        ("vital", "D3: Wikipedia Vital Articles (levels 4 and 5)"),
+        ("seeds", "D4: curated seed lists from config/seeds.toml"),
+    ):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("--fresh", action="store_true", help="start a new run instead of resuming an unfinished one")
+
+    p = sub.add_parser("coverage", help="write the coverage report (era x region, era x domain, targets)")
+    p.add_argument("--out", type=Path, help="directory for coverage.json and coverage.md (default: report dir)")
+
+    p = sub.add_parser("queue", help="list candidates that could not be resolved to a Wikidata item")
+    p.add_argument("--resolved", action="store_true", help="show entries that have since resolved instead")
 
     p = sub.add_parser("signals", help="fetch page views and inbound links")
     p.add_argument("--force", action="store_true", help="refresh even recently updated events")
@@ -115,7 +137,37 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         path = write_report(settings, conn, result.run_id)
         print_report_summary(db.run_report(conn, result.run_id))
         print(f"report: {path}")
+        write_coverage(settings, conn)
         return 1 if result.slices_failed else 0
+
+    if args.command in ("timelines", "vital", "seeds"):
+        exclusions = ExclusionList.load(settings.config_dir / "exclusions.toml")
+        cfg = discovery.load_discovery_config(settings.config_dir)
+        runner = {
+            "timelines": discovery.run_timelines,
+            "vital": discovery.run_vital,
+            "seeds": discovery.run_seeds,
+        }[args.command]
+        result = runner(conn, make_client(settings), settings, exclusions, cfg,
+                        resume=not args.fresh, progress=print)
+        path = write_report(settings, conn, result.run_id)
+        print_report_summary(db.run_report(conn, result.run_id))
+        print(f"report: {path}")
+        write_coverage(settings, conn)
+        return 1 if result.sources_failed else 0
+
+    if args.command == "coverage":
+        path, report = coverage.write_coverage(conn, settings, args.out)
+        print(coverage.render_markdown(report, settings))
+        print(f"coverage report: {path}")
+        return 0
+
+    if args.command == "queue":
+        rows = db.review_queue(conn, "resolved" if args.resolved else "open")
+        for r in rows:
+            print(f"{r['channel']}\t{r['source']}\t{r['title']}\t{r['reason']}")
+        print(f"{len(rows)} {'resolved' if args.resolved else 'open'} entries")
+        return 0
 
     if args.command == "signals":
         r = signals.enrich(conn, make_client(settings), settings, force=args.force, limit=args.limit, progress=print)
@@ -125,6 +177,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "score":
         r = scoring.score_all(conn, settings.scoring)
         print(f"scored {r.scored} events; tiers {dict(sorted(r.tiers.items()))}; statuses {dict(r.statuses)}")
+        write_coverage(settings, conn)
         return 0
 
     if args.command == "export":

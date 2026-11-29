@@ -1,0 +1,81 @@
+# Curated seed lists for channel D4 (PRD "Event discovery").
+#
+# Each [[list]] is one source in the "editorial lists" signal. A list can name
+# events in any mix of three ways:
+#   titles = English Wikipedia article titles (resolved to Wikidata items)
+#   qids   = Wikidata IDs, used as they are
+#   pages  = Wikipedia pages whose linked articles all become candidates
+#            (optionally only from `sections`)
+# Every candidate still passes the exclusion list and needs a date. Titles
+# without a Wikidata item go to the review queue. Add, rename or remove lists
+# freely; the list name is what is recorded as the source.
+#
+# These are starting points for the owner to extend; page titles have not all
+# been checked against live Wikipedia.
+
+[[list]]
+name = "World history turning points (teaching starter)"
+titles = [
+  "Oldowan",
+  "Control of fire by early humans",
+  "Neolithic Revolution",
+  "Invention of writing",
+  "Code of Hammurabi",
+  "Axial Age",
+  "Unification of China under the Qin dynasty",
+  "Silk Road",
+  "Fall of the Western Roman Empire",
+  "Spread of Islam",
+  "Mongol Empire",
+  "Black Death",
+  "Printing press",
+  "Columbian exchange",
+  "Atlantic slave trade",
+  "Protestant Reformation",
+  "Scientific Revolution",
+  "Industrial Revolution",
+  "French Revolution",
+  "Haitian Revolution",
+  "Abolitionism",
+  "Scramble for Africa",
+  "Meiji Restoration",
+  "World War I",
+  "World War II",
+  "Decolonisation of Africa",
+  "Partition of India",
+  "Universal Declaration of Human Rights",
+  "Green Revolution",
+  "Apollo 11",
+  "Internet",
+]
+
+[[list]]
+name = "Big History thresholds"
+titles = [
+  "Big Bang",
+  "Formation and evolution of the Solar System",
+  "Abiogenesis",
+  "Human evolution",
+  "Neolithic Revolution",
+  "Industrial Revolution",
+]
+
+[[list]]
+name = "UNESCO World Heritage (Africa)"
+pages = ["List of World Heritage Sites in Africa"]
+
+[[list]]
+name = "UNESCO World Heritage (Asia)"
+pages = ["List of World Heritage Sites in Asia"]
+
+[[list]]
+name = "UNESCO World Heritage (Americas)"
+pages = ["List of World Heritage Sites in the Americas"]
+
+[[list]]
+name = "UNESCO World Heritage (Oceania)"
+pages = ["List of World Heritage Sites in Oceania"]
+
+[[list]]
+name = "UNESCO Memory of the World"
+pages = ["Memory of the World Register"]

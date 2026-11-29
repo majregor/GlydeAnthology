@@ -73,3 +73,14 @@ w_links = 0.1
 bucket_weight = 0.5
 tier1_size = 500
 tier2_size = 5000
+
+[coverage]
+# The coverage report counts events by era x region and era x domain after
+# every run. A cell with fewer events than this is flagged as thin.
+thin_cell_min = 5
+# Starting targets from the PRD; tune them once real data is in.
+min_region_share_tier12 = 0.08   # each inhabited continent, share of Tier 1 and 2
+min_early_share_tier1 = 0.30     # share of Tier 1 that starts before early_before_year
+early_before_year = 1500
+min_domain_tier1 = 15            # Tier 1 events in every domain
+uninhabited_regions = ["Antarctica"]
