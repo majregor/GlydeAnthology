@@ -103,6 +103,20 @@ CREATE TABLE IF NOT EXISTS run_candidates (
     reason TEXT,
     PRIMARY KEY (run_id, channel, qid)
 );
+
+-- Candidates from the editorial channels (D2-D4) that could not be resolved
+-- to a Wikidata ID (ED-1). They wait here for the owner instead of being lost.
+CREATE TABLE IF NOT EXISTS review_queue (
+    channel TEXT NOT NULL,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    last_run_id INTEGER,
+    PRIMARY KEY (channel, source, title)
+);
 """
 
 # Columns a sweep writes. Their hash decides whether an event "changed".
@@ -223,6 +237,48 @@ def upsert_event(
     if run_id is not None:
         record_candidate(conn, run_id, channel, qid, record.get("title"), outcome)
     return outcome
+
+
+def add_discovery_record(conn: sqlite3.Connection, qid: str, *, channel: str, source: str) -> None:
+    """Note that `source` also lists an event that is already stored (ED-3)."""
+    ts = now()
+    conn.execute(
+        """INSERT INTO discovery_records (qid, channel, source, first_found, last_seen)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (qid, channel, source) DO UPDATE SET last_seen = excluded.last_seen""",
+        (qid, channel, source, ts, ts),
+    )
+
+
+def queue_unresolved(
+    conn: sqlite3.Connection, *, channel: str, source: str, title: str, reason: str,
+    run_id: Optional[int] = None,
+) -> None:
+    """Put a candidate without a Wikidata ID in the review queue (ED-1)."""
+    ts = now()
+    conn.execute(
+        """INSERT INTO review_queue (channel, source, title, reason, status, first_seen, last_seen, last_run_id)
+           VALUES (?, ?, ?, ?, 'open', ?, ?, ?)
+           ON CONFLICT (channel, source, title) DO UPDATE SET
+             reason = excluded.reason, status = 'open', last_seen = excluded.last_seen,
+             last_run_id = excluded.last_run_id""",
+        (channel, source, title, reason, ts, ts, run_id),
+    )
+
+
+def resolve_queued(conn: sqlite3.Connection, *, channel: str, source: str, title: str) -> None:
+    """Close a queue entry once its title resolves on a later run."""
+    conn.execute(
+        "UPDATE review_queue SET status = 'resolved', last_seen = ? "
+        "WHERE channel = ? AND source = ? AND title = ? AND status = 'open'",
+        (now(), channel, source, title),
+    )
+
+
+def review_queue(conn: sqlite3.Connection, status: str = "open") -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT * FROM review_queue WHERE status = ? ORDER BY channel, source, title", (status,)
+    )]
 
 
 def mark_excluded(conn: sqlite3.Connection, qid: str, reason: str) -> bool:
@@ -381,6 +437,14 @@ def run_report(conn: sqlite3.Connection, run_id: int) -> dict:
             )
         ],
     }
+    report["unresolved"] = [
+        {"channel": r["channel"], "source": r["source"], "title": r["title"], "reason": r["reason"]}
+        for r in conn.execute(
+            "SELECT channel, source, title, reason FROM review_queue "
+            "WHERE last_run_id = ? AND status = 'open' ORDER BY channel, source, title",
+            (run_id,),
+        )
+    ]
     rows = conn.execute(
         "SELECT channel, qid, title, outcome, reason FROM run_candidates WHERE run_id = ? ORDER BY channel, outcome, qid",
         (run_id,),

@@ -6,11 +6,15 @@ in [`prd.md`](prd.md).
 
 ## What's built so far
 
-**Milestone 1 of 9: the event backbone.** This is a command-line data pipeline
-that:
+**Milestones 1 and 2 of 9: the event backbone and wider discovery.** This is a
+command-line data pipeline that:
 
-1. **Discovers events** by sweeping Wikidata for well-known dated items, one
-   time slice at a time (discovery channel D1).
+1. **Discovers events** through four channels: a sweep of Wikidata for
+   well-known dated items, one time slice at a time (D1); articles linked from
+   Wikipedia timelines and year and century pages (D2); Wikipedia Vital
+   Articles, levels 4 and 5 (D3); and curated seed lists you edit (D4). Every
+   candidate is resolved to a Wikidata ID. Titles without one go to a review
+   queue.
 2. **Filters noise** such as people, species, stars and sports seasons using an
    exclusion list you can edit.
 3. **Sorts each event** into a kind (moment, process, creation or period), a
@@ -21,6 +25,9 @@ that:
    region so ancient and non-Western history isn't crowded out.
 6. **Exports JSON** for the future timeline app: one file per era plus an
    index.
+7. **Reports coverage** after every run: event counts by era × region and
+   era × domain, with thin cells flagged and the PRD's starting targets
+   checked.
 
 Everything is stored in a local SQLite database and keyed by Wikidata ID, so
 re-running never creates duplicates, and your manual edits are never
@@ -30,14 +37,15 @@ overwritten.
 
 | Milestone | What it adds |
 | --- | --- |
-| 2. Wider discovery | Timelines and year pages, Vital Articles, curated seed lists, coverage report |
 | 3. Media pipeline | Images, artwork and video with licenses and attribution |
 | 4. Captions | Summaries, captions and source links; admin review screen |
 | 5. Timeline app v1 | The web app: scroll, zoom, cards, filters, share links |
 | 6–9 | People layer, balance pass, teaching features, hosting |
 
-There is no web app yet. The `editorial lists` signal stays at zero until
-Milestone 2 adds those discovery channels.
+There is no web app yet. The `editorial lists` signal counts the timelines,
+Vital Articles levels and seed lists (D2–D4) that include an event, so it stays
+at zero until you run those channels. Gap-filling for thin coverage cells
+(D5, D6) arrives in the balance-pass milestone.
 
 ## Requirements
 
@@ -76,9 +84,13 @@ Every command is `python3 -m anthology <command>`. Run them in this order:
 
 ```bash
 python3 -m anthology sweep      # 1. find events on Wikidata (slow: many queries)
-python3 -m anthology signals    # 2. fetch page views and incoming links from Wikipedia
-python3 -m anthology score      # 3. compute significance, tiers and status
-python3 -m anthology export     # 4. write JSON for the app to ./export/
+python3 -m anthology timelines  # 2. D2: timeline articles, century and year pages
+python3 -m anthology vital      #    D3: Vital Articles
+python3 -m anthology seeds      #    D4: curated seed lists
+python3 -m anthology signals    # 3. fetch page views and incoming links from Wikipedia
+python3 -m anthology score      # 4. compute significance, tiers and status
+python3 -m anthology coverage   # 5. show the coverage report
+python3 -m anthology export     # 6. write JSON for the app to ./export/
 ```
 
 To try it on a small slice first, for example the 15th century:
@@ -92,6 +104,11 @@ python3 -m anthology sweep --from 1400 --to 1500
 | Command | What it does | Useful options |
 | --- | --- | --- |
 | `sweep` | Searches Wikidata slice by slice, applies the exclusion list and stores candidates. Resumes an unfinished run by default and only repeats the slices that didn't finish. Exits with code 1 if any slice failed. | `--fresh` start a new run; `--from YEAR` / `--to YEAR` limit the range |
+| `timelines` | D2: reads the timeline articles and the "Events" sections of century and year pages listed in `discovery.toml`, resolves every linked article to a Wikidata item, applies the exclusion list and stores candidates. A page that fails is recorded and the run carries on. Resumes an unfinished run by default. Exits with code 1 if any page failed. | `--fresh` start a new run |
+| `vital` | D3: the same for the Vital Articles pages listed in `discovery.toml`. | `--fresh` |
+| `seeds` | D4: the same for the curated lists in `seeds.toml`. | `--fresh` |
+| `coverage` | Prints and writes the coverage report: counts by era × region and era × domain, thin cells and targets. Every discovery run and `score` also writes it. | `--out DIR` |
+| `queue` | Lists candidates whose titles have no Wikidata item (the review queue). | `--resolved` shows entries that resolved on a later run |
 | `signals` | Fetches median monthly page views and incoming-link counts from English Wikipedia. Skips events refreshed recently. | `--force` refresh everything; `--limit N` |
 | `score` | Combines the signals into a score, ranks events, and assigns tiers and statuses. | |
 | `export` | Writes `index.json` and `eras/<era>.json`. By default only approved events are exported. | `--out DIR`; `--include-unreviewed` |
@@ -145,7 +162,9 @@ change any code.
 
 | File | What it controls |
 | --- | --- |
-| `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes |
+| `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes, and coverage thresholds and targets |
+| `discovery.toml` | D2 timeline pages and the century and year ranges, D3 Vital Articles pages, and title patterns to skip (dates, other lists) |
+| `seeds.toml` | D4 curated lists: article titles, Wikidata IDs or reference pages whose links are candidates |
 | `exclusions.toml` | What the sweep drops: Wikidata classes such as humans, species and stars, and title patterns |
 | `classes.toml` | The domain list, continent-to-region mapping, and which Wikidata classes map to which kind and domain |
 
@@ -156,14 +175,17 @@ run carries on.
 
 **Check the Wikidata IDs.** The class IDs in `exclusions.toml` and `classes.toml`
 haven't been checked against live Wikidata yet. Spot-check them at
-`https://www.wikidata.org/wiki/<QID>`.
+`https://www.wikidata.org/wiki/<QID>`. The same goes for the page titles in
+`discovery.toml` and `seeds.toml`. A missing page shows up as a failed source
+in the run report.
 
 ## Output
 
 | Path | Contents |
 | --- | --- |
-| `data/anthology.db` | The SQLite database: events, where each was found, manual overrides, runs and slices |
-| `data/reports/run-<id>.json` | One report per sweep run |
+| `data/anthology.db` | The SQLite database: events, where each was found, manual overrides, runs and slices, and the review queue |
+| `data/reports/run-<id>.json` | One report per discovery run, including titles sent to the review queue |
+| `data/reports/coverage.json`, `coverage.md` | The latest coverage report |
 | `export/index.json` | Eras with event counts, long-running periods, and totals by tier, domain and region |
 | `export/eras/<era>.json` | The events in each era |
 
@@ -182,6 +204,9 @@ edits.
 anthology/
   cli.py          command-line entry point
   wikidata.py     D1 sweep: SPARQL queries, time slices, retry and split
+  discovery.py    D2-D4: timelines, year pages, Vital Articles, seed lists
+  wikipedia.py    Wikipedia page links and title-to-Wikidata resolution
+  coverage.py     coverage grids, thin cells and targets
   signals.py      Wikipedia page views and incoming links
   scoring.py      score, rank, tiers and status
   db.py           SQLite schema, upserts that respect overrides, run tracking
@@ -191,7 +216,7 @@ anthology/
   httpclient.py   rate-limited HTTP with retry and backoff
   config.py       loads the TOML files in config/
 config/           editable settings (see Configuration)
-tests/            offline tests using a fake Wikidata service
+tests/            offline tests using fake Wikidata and Wikipedia services
 prd.md            full product requirements
 ```
 
@@ -202,9 +227,10 @@ python3 -m pytest -q
 ```
 
 The tests run offline against a fake Wikidata service in
-`tests/fake_wikidata.py`. They cover dates, the exclusion list, storage and
-overrides, scoring and tiers, the sweep's retry, split and resume behaviour,
-and the export and command line.
+`tests/fake_wikidata.py` and a fake Wikipedia in `tests/fake_wikipedia.py`.
+They cover dates, the exclusion list, storage and overrides, scoring and tiers,
+the sweep's retry, split and resume behaviour, the D2–D4 channels and review
+queue, the coverage report, and the export and command line.
 
 ## Building the next milestones
 

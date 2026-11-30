@@ -12,7 +12,7 @@ from . import db
 from .dates import ERAS, era_of
 
 PUBLISHED = ("auto_approved", "approved")
-BACKUP_TABLES = ("events", "discovery_records", "manual_overrides", "runs", "run_slices", "run_candidates")
+BACKUP_TABLES = ("events", "discovery_records", "manual_overrides", "runs", "run_slices", "run_candidates", "review_queue")
 # Table names cannot be bound as SQL parameters, so each backup query is a
 # fixed literal rather than a string built at run time.
 _BACKUP_QUERIES = {
@@ -22,6 +22,7 @@ _BACKUP_QUERIES = {
     "runs": "SELECT * FROM runs",
     "run_slices": "SELECT * FROM run_slices",
     "run_candidates": "SELECT * FROM run_candidates",
+    "review_queue": "SELECT * FROM review_queue",
 }
 
 

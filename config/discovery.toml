@@ -1,0 +1,131 @@
+# Editorial discovery channels D2 and D3 (PRD "Event discovery").
+#
+# Every article these pages link to is a candidate. Each candidate is resolved
+# to its Wikidata item, then filtered by exclusions.toml and stored exactly
+# like the D1 sweep. Titles with no Wikidata item go to the review queue
+# (`python -m anthology queue`). Missing pages are recorded as failed and the
+# run carries on. Page titles here have not all been checked against live
+# Wikipedia: spot-check them at https://en.wikipedia.org/wiki/<title>.
+
+# --- D2: timeline articles ----------------------------------------------------
+[timelines]
+# Leave `sections` empty to take every link on the page.
+sections = []
+pages = [
+  "Timeline of historic inventions",
+  "Timeline of scientific discoveries",
+  "Timeline of medicine and medical technology",
+  "Timeline of religion",
+  "Timeline of art",
+  "Timeline of music",
+  "Timeline of philosophy",
+  "Timeline of agriculture and food technology",
+  "Timeline of maritime migration and exploration",
+  "Timeline of human prehistory",
+  "Timeline of ancient history",
+  "Timeline of the Middle Ages",
+  "Timeline of African history",
+  "Timeline of Chinese history",
+  "Timeline of Indian history",
+  "Timeline of Japanese history",
+  "Timeline of Korean history",
+  "Timeline of Southeast Asian history",
+  "Timeline of Middle Eastern history",
+  "Timeline of European history",
+  "Timeline of the history of the region of Australia",
+  "Timeline of Latin American history",
+  "Timeline of United States history",
+  "Timeline of Islamic history",
+]
+
+# --- D2: century and year pages ----------------------------------------------
+# Centuries are numbered with BC as negative: -30 is the 30th century BC.
+# Only links inside the listed sections are used, which leaves out births
+# and deaths. Set enabled = false to skip a block.
+[century_pages]
+enabled = true
+from = -30
+to = 21
+sections = ["Events"]
+
+# Years are astronomical (0 is 1 BC). Year pages are many and slow; widen the
+# range once the earlier centuries have run.
+[year_pages]
+enabled = true
+from = 1500
+to = 2025
+sections = ["Events"]
+
+# --- D3: Vital Articles ---------------------------------------------------------
+# Only the topic pages listed here are read (history, science, arts, religion
+# and society). The level is part of the source name, so an article on both
+# levels counts twice in the "editorial lists" signal.
+[[vital.pages]]
+level = 4
+page = "Wikipedia:Vital articles/Level/4/History"
+
+[[vital.pages]]
+level = 4
+page = "Wikipedia:Vital articles/Level/4/Arts"
+
+[[vital.pages]]
+level = 4
+page = "Wikipedia:Vital articles/Level/4/Philosophy and religion"
+
+[[vital.pages]]
+level = 4
+page = "Wikipedia:Vital articles/Level/4/Society and social sciences"
+
+[[vital.pages]]
+level = 4
+page = "Wikipedia:Vital articles/Level/4/Technology"
+
+[[vital.pages]]
+level = 4
+page = "Wikipedia:Vital articles/Level/4/Physical sciences"
+
+[[vital.pages]]
+level = 4
+page = "Wikipedia:Vital articles/Level/4/Biological and health sciences"
+
+[[vital.pages]]
+level = 5
+page = "Wikipedia:Vital articles/Level/5/History"
+
+[[vital.pages]]
+level = 5
+page = "Wikipedia:Vital articles/Level/5/Arts"
+
+[[vital.pages]]
+level = 5
+page = "Wikipedia:Vital articles/Level/5/Philosophy and religion"
+
+[[vital.pages]]
+level = 5
+page = "Wikipedia:Vital articles/Level/5/Society and social sciences"
+
+[[vital.pages]]
+level = 5
+page = "Wikipedia:Vital articles/Level/5/Technology"
+
+[[vital.pages]]
+level = 5
+page = "Wikipedia:Vital articles/Level/5/Physical sciences"
+
+[[vital.pages]]
+level = 5
+page = "Wikipedia:Vital articles/Level/5/Biological and health sciences"
+
+# --- Links to skip (D2, D3 and seed pages) -------------------------------------
+# Regular expressions, case-insensitive, matched against linked titles. They
+# drop navigation links such as dates and other lists before any lookup.
+# Titles listed by hand in seeds.toml are never skipped.
+[skip_titles]
+patterns = [
+  '^\d{1,4}( BC)?$',
+  '^AD \d{1,3}$',
+  '^\d+s( BC)?$',
+  '^\d+(st|nd|rd|th) (century|millennium)( BC)?$',
+  '^(January|February|March|April|May|June|July|August|September|October|November|December)( \d{1,2})?$',
+  '^(List|Lists|Timeline|Outline|Index) of ',
+]
