@@ -63,12 +63,19 @@ def page_links(client, page: str, sections: Optional[Iterable[str]] = None) -> l
     wanted = [s.strip().lower() for s in sections if s.strip()]
     parsed = _parse(client, page, "sections")
     out: list[str] = []
+    fetched: list[str] = []  # section numbers ("1", "2.3") already fetched
     for sec in parsed.get("sections", []):
         heading = str(sec.get("line", "")).strip().lower()
         index = str(sec.get("index", ""))
         if not index.isdigit() or not any(heading.startswith(w) for w in wanted):
             continue
-        # A section's text includes its subsections, so only top matches are fetched.
+        # A section's text includes its subsections, so only top matches are
+        # fetched: a wanted section inside one already fetched is skipped.
+        number = str(sec.get("number", ""))
+        if number and any(number.startswith(f + ".") for f in fetched):
+            continue
+        if number:
+            fetched.append(number)
         for title in _article_links(_parse(client, page, "links", int(index))):
             if title not in out:
                 out.append(title)

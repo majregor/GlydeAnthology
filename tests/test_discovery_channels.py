@@ -98,6 +98,94 @@ def test_rerun_does_not_duplicate_and_keeps_d1_records(conn, settings, exclusion
     assert len(db.review_queue(conn)) == 1
 
 
+def vital_config():
+    return DiscoveryConfig(vital=[(4, "Wikipedia:Vital articles/Level/4/History"),
+                                  (5, "Wikipedia:Vital articles/Level/5/History")])
+
+
+def seeds_config():
+    return DiscoveryConfig(seeds=[
+        Source(key="seed list: teaching", titles=["fall of Constantinople"], qids=["Q193"]),
+        Source(key="seed list: UNESCO Asia", pages=["List of World Heritage Sites in Asia"]),
+    ])
+
+
+@pytest.mark.parametrize("run, cfg, channel, n_records", [
+    (discovery.run_vital, vital_config, "D3", 4),
+    (discovery.run_seeds, seeds_config, "D4", 3),
+])
+def test_vital_and_seed_reruns_do_not_duplicate(conn, settings, exclusions, run, cfg, channel, n_records):
+    first = run(conn, fake(), settings, exclusions, cfg())
+    events_after_first = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    records_after_first = records(conn, channel)
+    queue_after_first = [(r["channel"], r["source"], r["title"]) for r in db.review_queue(conn)]
+    second = run(conn, fake(), settings, exclusions, cfg())
+    assert first.run_id != second.run_id
+
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == events_after_first
+    assert conn.execute("SELECT COUNT(*) FROM discovery_records WHERE channel = ?",
+                        (channel,)).fetchone()[0] == n_records
+    assert records(conn, channel) == records_after_first and len(records_after_first) == n_records
+    assert [(r["channel"], r["source"], r["title"]) for r in db.review_queue(conn)] == queue_after_first
+    counts = db.run_report(conn, second.run_id)["channels"][channel]["counts"]
+    assert counts["new"] == 0 and counts["changed"] == 0
+
+
+@pytest.mark.parametrize("run, cfg", [
+    (discovery.run_timelines, d2_config),
+    (discovery.run_vital, vital_config),
+    (discovery.run_seeds, seeds_config),
+])
+def test_editorial_channels_do_not_exclude_d1_events(conn, settings, exclusions, run, cfg):
+    wikidata.sweep(conn, FakeWiki(ITEMS), settings, exclusions, slices=[(1400, 1500)])
+    assert "D1" in db.channels_for(conn, "Q160077")
+    exclusions.classes["Q178561"] = "battle (owner added)"
+    result = run(conn, fake(), settings, exclusions, cfg())
+
+    rejected = db.run_report(conn, result.run_id)["channels"][result.channel]["rejected"]
+    assert any(r["qid"] == "Q160077" for r in rejected)
+    assert events_by_qid(conn)["Q160077"]["excluded_reason"] is None
+
+
+def test_editorial_channel_still_flags_its_own_events(conn, settings, exclusions):
+    discovery.run_timelines(conn, fake(), settings, exclusions, d2_config())
+    assert db.channels_for(conn, "Q8681") == ["D2"]
+    exclusions.classes["Q11016"] = "technology (owner added)"
+    discovery.run_timelines(conn, fake(), settings, exclusions, d2_config(), resume=False)
+    assert events_by_qid(conn)["Q8681"]["excluded_reason"].startswith("excluded class Q11016")
+
+
+class NestedSectionsClient:
+    """A year page whose Events section has an "Events by place" subsection."""
+
+    SECTIONS = [
+        {"toclevel": 1, "level": "2", "line": "Events", "number": "1", "index": "1"},
+        {"toclevel": 2, "level": "3", "line": "Events by place", "number": "1.1", "index": "2"},
+        {"toclevel": 1, "level": "2", "line": "Births", "number": "2", "index": "3"},
+        {"toclevel": 2, "level": "3", "line": "Events of note", "number": "2.1", "index": "4"},
+    ]
+    LINKS = {1: ["Fall of Constantinople", "Printing press"], 2: ["Printing press"],
+             3: ["Marie Curie"], 4: ["Oldowan"]}
+
+    def __init__(self):
+        self.calls = []
+
+    def request_json(self, url, *, params=None, **kw):
+        self.calls.append((params["prop"], params.get("section")))
+        if params["prop"] == "sections":
+            return {"parse": {"sections": self.SECTIONS}}
+        return {"parse": {"links": [{"ns": 0, "title": t} for t in self.LINKS[params["section"]]]}}
+
+
+def test_page_links_fetches_only_top_level_wanted_sections():
+    client = NestedSectionsClient()
+    links = wikipedia.page_links(client, "1453", ["Events"])
+    # Section 1 already contains 1.1, so 1.1 is not fetched again; 2.1 sits
+    # under an unwanted section, so it is the top match there and is fetched.
+    assert [c for c in client.calls if c[0] == "links"] == [("links", 1), ("links", 4)]
+    assert links == ["Fall of Constantinople", "Printing press", "Oldowan"]
+
+
 def test_queued_title_is_closed_when_it_resolves_later(conn, settings, exclusions):
     discovery.run_timelines(conn, fake(), settings, exclusions, d2_config())
     assert [r["title"] for r in db.review_queue(conn)] == ["Nonexistent battle"]

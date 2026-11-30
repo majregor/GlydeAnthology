@@ -28,7 +28,7 @@ from typing import Callable, Iterable, Optional
 from . import db
 from .config import Settings
 from .exclusions import ExclusionList
-from .wikidata import JsonClient, build_record, fetch_items
+from .wikidata import CHANNEL as CHANNEL_SWEEP, JsonClient, build_record, fetch_items
 from .wikipedia import page_links, resolve_titles
 
 log = logging.getLogger(__name__)
@@ -299,7 +299,10 @@ def run_channel(
                 if reason is None:
                     record, reason = build_record(item, settings)
                 if record is None:
-                    db.mark_excluded(conn, qid, reason or "rejected")
+                    # Only the D1 sweep decides whether an event it found is
+                    # excluded; an editorial list never flags a D1 event.
+                    if CHANNEL_SWEEP not in db.channels_for(conn, qid):
+                        db.mark_excluded(conn, qid, reason or "rejected")
                     db.record_candidate(conn, run_id, channel, qid, item.title, "rejected", reason)
                     handled[qid] = False
                 else:
