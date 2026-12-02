@@ -1,0 +1,164 @@
+from anthology import cli, db
+from anthology.config import DEFAULT_CONFIG_DIR
+from anthology.exclusions import ExclusionList
+from anthology.hierarchy import ClassHierarchy
+from anthology.reclassify import reclassify
+from tests.fake_wikidata import FakeWikidata, item
+from tests.test_db import record
+
+# Q900 "port city" -> Q515 city; Q901 "sea battle" -> Q178561 battle;
+# Q902 "ancient kingdom" -> Q3024240 historical country -> Q6256 country.
+PARENTS = {
+    "Q900": ["Q515"],
+    "Q901": ["Q178561"],
+    "Q902": ["Q3024240"],
+    "Q3024240": ["Q6256"],
+    "Q515": ["Q486972"],
+}
+
+
+def add(conn, qid, title, **kw):
+    kw.setdefault("primary_domain", None)
+    kw.setdefault("regions", [])
+    db.upsert_event(conn, record(qid=qid, title=title, **kw), channel="D1", source="s")
+
+
+def seed(conn):
+    add(conn, "Q1", "Rome", classes=["Q900"])
+    add(conn, "Q2", "Battle at sea", classes=["Q901"])
+    add(conn, "Q3", "Old kingdom", classes=["Q902"])
+    add(conn, "Q4", "Somewhere", classes=["Q178561"], countries=["Q77"])
+    add(conn, "Q5", "Manual city", classes=["Q900"])
+    db.set_override(conn, "Q5", "primary_domain", "arts")
+    conn.commit()
+
+
+def fake():
+    return FakeWikidata([], parents=PARENTS, country_continents={"Q77": ["Q18"]})
+
+
+def run(conn, settings, exclusions, fk=None, **kw):
+    return reclassify(conn, fk or fake(), settings, exclusions, **kw)
+
+
+def event(conn, qid):
+    return {e["qid"]: e for e in db.iter_events(conn)}[qid]
+
+
+def test_exclusion_by_ancestor_with_keep(conn, settings, exclusions):
+    seed(conn)
+    run(conn, settings, exclusions)
+    assert event(conn, "Q1")["excluded_reason"] == "excluded class Q515 (city) via subclass Q900"
+    # kept: Q902 descends from the excluded Q6256 but also from the [[keep]] class Q3024240
+    assert event(conn, "Q3")["excluded_reason"] is None
+    assert event(conn, "Q2")["excluded_reason"] is None
+
+
+def test_keep_wins_over_ancestor_exclusion_unit():
+    excl = ExclusionList(classes={"Q6256": "country"}, keep={"Q3024240": "historical country"})
+    anc = {"Q902": ["Q3024240", "Q6256"], "Q903": ["Q6256"]}.get
+    assert excl.reason(["Q902"], "x", lambda q: anc(q, [])) is None
+    assert excl.reason(["Q903"], "x", lambda q: anc(q, [])) is not None
+    assert excl.reason(["Q903"], "x") is None  # without a hierarchy only direct classes match
+
+
+def test_kind_and_domain_by_ancestor(conn, settings, exclusions):
+    seed(conn)
+    run(conn, settings, exclusions)
+    ev = event(conn, "Q2")
+    assert ev["primary_domain"] == "war" and ev["kind"] == "moment"
+    assert event(conn, "Q3")["primary_domain"] == "politics"
+    assert event(conn, "Q3")["kind"] == "period"
+
+
+def test_region_from_country(conn, settings, exclusions):
+    seed(conn)
+    run(conn, settings, exclusions)
+    assert event(conn, "Q4")["regions"] == ["South America"]
+
+
+def test_region_from_country_looked_up_for_events_without_countries(conn, settings, exclusions):
+    add(conn, "Q6", "Unknown place", classes=["Q178561"])  # countries never stored
+    conn.commit()
+    fk = FakeWikidata([item("Q6", "Unknown place", countries=["Q77"])], parents=PARENTS,
+                      country_continents={"Q77": ["Q18"]})
+    run(conn, settings, exclusions, fk)
+    assert event(conn, "Q6")["regions"] == ["South America"]
+
+
+def test_configured_country_region(conn, settings, exclusions):
+    add(conn, "Q7", "In France", classes=["Q178561"], countries=["Q142"])
+    conn.commit()
+    run(conn, settings, exclusions)
+    assert event(conn, "Q7")["regions"] == ["Europe"]
+
+
+def test_manual_overrides_are_untouched(conn, settings, exclusions):
+    seed(conn)
+    before = event(conn, "Q5")
+    result = run(conn, settings, exclusions)
+    assert event(conn, "Q5") == before
+    assert before["primary_domain"] == "arts" and before["excluded_reason"] is None
+    assert result.skipped_overrides == 1
+    run(conn, settings, exclusions)
+    assert event(conn, "Q5") == before
+
+
+def snapshot(conn):
+    return (
+        [tuple(r) for r in conn.execute("SELECT * FROM events ORDER BY qid")],
+        [tuple(r) for r in conn.execute("SELECT * FROM class_parents")],
+        [tuple(r) for r in conn.execute("SELECT * FROM country_continents")],
+    )
+
+
+def test_dry_run_writes_nothing(conn, settings, exclusions):
+    seed(conn)
+    before = snapshot(conn)
+    result = run(conn, settings, exclusions, dry_run=True)
+    assert result.changed > 0 and result.dry_run
+    assert snapshot(conn) == before
+
+
+def test_second_run_makes_no_requests(conn, settings, exclusions):
+    seed(conn)
+    first = fake()
+    run(conn, settings, exclusions, first)
+    assert first.calls > 0
+    second = fake()
+    result = run(conn, settings, exclusions, second)
+    assert second.calls == 0 and result.requests == 0 and result.changed == 0
+
+
+def test_hierarchy_ancestors_nearest_first(conn):
+    h = ClassHierarchy(conn)
+    h.ensure(fake(), ["Q900"])
+    assert h.ancestors("Q900") == ["Q515", "Q486972"]
+    assert ClassHierarchy(conn).parents["Q900"] == ["Q515"]  # cached in the database
+
+
+def test_cli_reclassify(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "a.db"
+    conn = db.connect(path)
+    seed(conn)
+    conn.close()
+    monkeypatch.setattr(cli, "make_client", lambda settings: fake())
+    assert cli.main(["--db", str(path), "reclassify", "--dry-run"]) == 0
+    assert "would change" in capsys.readouterr().out
+    assert cli.main(["--db", str(path), "reclassify"]) == 0
+    assert db.connect(path).execute("SELECT excluded_reason FROM events WHERE qid='Q1'").fetchone()[0]
+
+
+def test_config_lists_ancestor_exclusions():
+    excl = ExclusionList.load(DEFAULT_CONFIG_DIR / "exclusions.toml")
+    assert "Q6256" in excl.classes and "Q515" in excl.classes
+    assert "Q3024240" in excl.keep
+
+
+def test_sweep_derives_region_from_country(conn, settings, exclusions):
+    from anthology import wikidata
+    it = item("Q50", "Treaty of Somewhere", classes=["Q131569"], countries=["Q142"],
+              dates={"P585": [("+1700-01-01T00:00:00Z", 9, True)]})
+    wikidata.sweep(conn, FakeWikidata([it]), settings, exclusions, slices=[(1600, 1800)])
+    assert event(conn, "Q50")["regions"] == ["Europe"]
+    assert event(conn, "Q50")["countries"] == ["Q142"]

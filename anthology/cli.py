@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from . import coverage, db, discovery, export, scoring, signals, wikidata
+from . import coverage, db, discovery, export, reclassify, scoring, signals, wikidata
 from .config import Settings, load_settings
 from .exclusions import ExclusionList
 from .httpclient import HttpClient
@@ -104,6 +104,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--force", action="store_true", help="refresh even recently updated events")
     p.add_argument("--limit", type=int)
 
+    p = sub.add_parser("reclassify", help="re-apply exclusions, class mappings and regions to stored events")
+    p.add_argument("--dry-run", action="store_true", help="report what would change and write nothing")
+
     sub.add_parser("score", help="compute significance, tiers and status")
 
     p = sub.add_parser("export", help="write per-era JSON for the app")
@@ -172,6 +175,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "signals":
         r = signals.enrich(conn, make_client(settings), settings, force=args.force, limit=args.limit, progress=print)
         print(f"signals: {r.updated} updated, {r.failed} failed")
+        return 0
+
+    if args.command == "reclassify":
+        exclusions = ExclusionList.load(settings.config_dir / "exclusions.toml")
+        r = reclassify.reclassify(conn, make_client(settings), settings, exclusions,
+                                  dry_run=args.dry_run, progress=print)
+        print(f"{'would change' if r.dry_run else 'changed'} {r.changed} of {r.events} events: "
+              f"{r.excluded} newly excluded, {r.unexcluded} no longer excluded, "
+              f"{r.kind_changed} kinds, {r.domain_changed} domains, {r.region_changed} regions; "
+              f"{r.skipped_overrides} with manual overrides skipped; {r.requests} requests")
+        for line in r.examples:
+            print(f"  {line}")
+        if not r.dry_run:
+            print("run `score` to refresh tiers and statuses")
         return 0
 
     if args.command == "score":

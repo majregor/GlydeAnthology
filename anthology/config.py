@@ -89,6 +89,7 @@ class Settings:
     signals: SignalSettings
     domains: dict[str, str]
     regions: dict[str, str]
+    country_regions: dict[str, str]
     classes: dict[str, ClassInfo]
     config_dir: Path
     coverage: CoverageSettings = field(default_factory=CoverageSettings)
@@ -154,6 +155,7 @@ def load_settings(config_dir: Path | str | None = None) -> Settings:
         signals=signals,
         domains=domains,
         regions=dict(classes_raw.get("regions", {})),
+        country_regions=dict(classes_raw.get("country_regions", {})),
         classes=classes,
         config_dir=cdir,
         coverage=coverage,
