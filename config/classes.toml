@@ -34,7 +34,29 @@ Q538 = "Oceania"
 Q3960 = "Oceania"
 Q51 = "Antarctica"
 
+# Wikidata country QID -> region name. Used when an event has no continent:
+# its country decides the region. Countries not listed here are looked up on
+# Wikidata (their continent, P30) by `python -m anthology reclassify`.
+[country_regions]
+Q30 = "North America"
+Q16 = "North America"
+Q96 = "North America"
+Q155 = "South America"
+Q142 = "Europe"
+Q145 = "Europe"
+Q183 = "Europe"
+Q38 = "Europe"
+Q29 = "Europe"
+Q148 = "Asia"
+Q668 = "Asia"
+Q17 = "Asia"
+Q79 = "Africa"
+Q258 = "Africa"
+Q408 = "Oceania"
+
 # Wikidata class QID -> { kind, domain }. Either key may be omitted.
+# A mapping also applies to subclasses of the class (found by `reclassify`),
+# unless the subclass has its own entry.
 [classes]
 Q198 = { kind = "process", domain = "war", label = "war" }
 Q178561 = { kind = "moment", domain = "war", label = "battle" }

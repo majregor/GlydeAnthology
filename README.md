@@ -110,6 +110,7 @@ python3 -m anthology sweep --from 1400 --to 1500
 | `coverage` | Prints and writes the coverage report: counts by era × region and era × domain, thin cells and targets. Every discovery run and `score` also writes it. | `--out DIR` |
 | `queue` | Lists candidates whose titles have no Wikidata item (the review queue). | `--resolved` shows entries that resolved on a later run |
 | `signals` | Fetches median monthly page views and incoming-link counts from English Wikipedia. Skips events refreshed recently. | `--force` refresh everything; `--limit N` |
+| `reclassify` | Re-applies the exclusion list, `classes.toml` mappings and the region rules to events already in the database, using each class's "subclass of" chain from Wikidata, so a rule on "city" also covers every kind of city. Fills in a missing region from the event's country. Skips events with manual overrides. The hierarchy and country lookups are cached in the database, so a second run makes no network requests. Run `score` afterwards to refresh tiers and statuses. | `--dry-run` reports what would change and writes nothing |
 | `score` | Combines the signals into a score, ranks events, and assigns tiers and statuses. | |
 | `export` | Writes `index.json` and `eras/<era>.json`. By default only approved events are exported. | `--out DIR`; `--include-unreviewed` |
 | `report` | Prints what a run found: new, changed, unchanged and rejected events, plus failed slices. | `--run ID` (default: latest) |
@@ -165,8 +166,8 @@ change any code.
 | `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes, and coverage thresholds and targets |
 | `discovery.toml` | D2 timeline pages and the century and year ranges, D3 Vital Articles pages, and title patterns to skip (dates, other lists) |
 | `seeds.toml` | D4 curated lists: article titles, Wikidata IDs or reference pages whose links are candidates |
-| `exclusions.toml` | What the sweep drops: Wikidata classes such as humans, species and stars, and title patterns |
-| `classes.toml` | The domain list, continent-to-region mapping, and which Wikidata classes map to which kind and domain |
+| `exclusions.toml` | What the sweep and `reclassify` drop: Wikidata classes such as humans, species, stars, countries and cities (subclasses are covered by `reclassify`), `[[keep]]` classes that are never dropped through an ancestor, and title patterns |
+| `classes.toml` | The domain list, continent-to-region and country-to-region mappings, and which Wikidata classes (and their subclasses, via `reclassify`) map to which kind and domain |
 
 **Time slices.** If a century times out on Wikidata, add a narrower slice block
 for it in `settings.toml`. A slice that keeps failing is automatically split in
@@ -212,6 +213,8 @@ anthology/
   db.py           SQLite schema, upserts that respect overrides, run tracking
   dates.py        BCE and deep-time dates, precision, display text, eras
   exclusions.py   loads the exclusion list
+  hierarchy.py    cached Wikidata class hierarchy and country lookups
+  reclassify.py   re-applies exclusions, classes and regions to stored events
   export.py       per-era JSON export and full backup
   httpclient.py   rate-limited HTTP with retry and backoff
   config.py       loads the TOML files in config/

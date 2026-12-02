@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS events (
     lon REAL,
     parent_qid TEXT,
     classes TEXT NOT NULL DEFAULT '[]',
+    countries TEXT,
     enwiki_title TEXT,
     sitelinks INTEGER,
     wikipedia_languages INTEGER,
@@ -104,6 +105,20 @@ CREATE TABLE IF NOT EXISTS run_candidates (
     PRIMARY KEY (run_id, channel, qid)
 );
 
+-- Cached Wikidata class hierarchy: direct superclasses (P279) per class.
+CREATE TABLE IF NOT EXISTS class_parents (
+    qid TEXT PRIMARY KEY,
+    parents TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+
+-- Cached continents (P30) of countries, used to derive an event's region.
+CREATE TABLE IF NOT EXISTS country_continents (
+    qid TEXT PRIMARY KEY,
+    continents TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+
 -- Candidates from the editorial channels (D2-D4) that could not be resolved
 -- to a Wikidata ID (ED-1). They wait here for the owner instead of being lost.
 CREATE TABLE IF NOT EXISTS review_queue (
@@ -125,7 +140,7 @@ AUTO_FIELDS = (
     "start_year", "start_month", "start_day", "start_precision",
     "end_year", "end_month", "end_day", "end_precision",
     "display_date", "primary_domain", "secondary_domains", "regions",
-    "lat", "lon", "parent_qid", "classes", "enwiki_title",
+    "lat", "lon", "parent_qid", "classes", "countries", "enwiki_title",
     "sitelinks", "wikipedia_languages", "date_conflict",
 )
 
@@ -138,7 +153,7 @@ OVERRIDABLE = {
     "parent_qid", "tier", "status",
 }
 
-JSON_FIELDS = {"secondary_domains", "regions", "classes"}
+JSON_FIELDS = {"secondary_domains", "regions", "classes", "countries"}
 
 STATUSES = ("candidate", "auto_approved", "needs_review", "approved", "rejected")
 
@@ -154,6 +169,9 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(events)")}
+    if "countries" not in columns:  # databases created before reclassify existed
+        conn.execute("ALTER TABLE events ADD COLUMN countries TEXT")
     return conn
 
 

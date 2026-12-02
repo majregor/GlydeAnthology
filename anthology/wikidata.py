@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional, Protocol
 
 from . import db
-from .config import Settings
+from .config import ClassInfo, Settings
 from .dates import (
     HistDate, dates_agree, format_range, more_precise, parse_wikidata_time, to_xsd,
 )
@@ -94,6 +94,7 @@ def info_query(qids: list[str]) -> str:
   (GROUP_CONCAT(DISTINCT STRAFTER(STR(?class), "entity/"); separator=" ") AS ?classes)
   (GROUP_CONCAT(DISTINCT STRAFTER(STR(?partOf), "entity/"); separator=" ") AS ?partOfs)
   (GROUP_CONCAT(DISTINCT STRAFTER(STR(?continent), "entity/"); separator=" ") AS ?continents)
+  (GROUP_CONCAT(DISTINCT STRAFTER(STR(?country), "entity/"); separator=" ") AS ?countries)
   (SAMPLE(?coord) AS ?coords)
 WHERE {{
   VALUES ?item {{ {_values(qids)} }}
@@ -101,6 +102,7 @@ WHERE {{
   OPTIONAL {{ ?item wdt:P31 ?class }}
   OPTIONAL {{ ?item wdt:P361 ?partOf }}
   OPTIONAL {{ {{ ?item wdt:P30 ?continent }} UNION {{ ?item wdt:P17/wdt:P30 ?continent }} }}
+  OPTIONAL {{ ?item wdt:P17 ?country }}
   OPTIONAL {{ ?item wdt:P625 ?coord }}
   OPTIONAL {{ ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
@@ -148,6 +150,7 @@ class ItemData:
     classes: list[str] = field(default_factory=list)
     part_of: list[str] = field(default_factory=list)
     continents: list[str] = field(default_factory=list)
+    countries: list[str] = field(default_factory=list)
     coords: Optional[tuple[float, float]] = None
     dates: dict[str, list[DatedValue]] = field(default_factory=dict)
     wikipedia_languages: int = 0
@@ -179,6 +182,7 @@ def collect_items(info_rows, date_rows, language_rows) -> dict[str, ItemData]:
         item.classes = sorted(set((r.get("classes") or "").split()))
         item.part_of = sorted(set((r.get("partOfs") or "").split()))
         item.continents = sorted(set((r.get("continents") or "").split()))
+        item.countries = sorted(set((r.get("countries") or "").split()))
         item.coords = _parse_point(r.get("coords"))
     for r in date_rows:
         qid = _qid(r["item"])
@@ -218,7 +222,60 @@ def _first_prop(item: ItemData, props: Iterable[str]) -> Optional[str]:
     return None
 
 
-def build_record(item: ItemData, settings: Settings) -> tuple[Optional[dict], Optional[str]]:
+Ancestors = Callable[[str], list[str]]
+
+
+def class_infos_for(classes: Iterable[str], settings: Settings,
+                    ancestors: Optional[Ancestors] = None) -> list[ClassInfo]:
+    """Kind and domain mappings for an item's classes.
+
+    A class listed in classes.toml uses its own mapping. Otherwise, when
+    `ancestors` is given, it inherits the mapping of its nearest mapped
+    superclass.
+    """
+    infos: list[ClassInfo] = []
+    for c in classes:
+        if c in settings.classes:
+            infos.append(settings.classes[c])
+        elif ancestors is not None:
+            for a in ancestors(c):
+                if a in settings.classes:
+                    infos.append(settings.classes[a])
+                    break
+    return infos
+
+
+def domains_for(class_infos: list[ClassInfo], start_year: int, settings: Settings) -> list[str]:
+    domains: list[str] = []
+    for ci in class_infos:
+        if ci.domain and ci.domain not in domains:
+            domains.append(ci.domain)
+    if start_year < PREHISTORY_BEFORE and "prehistory" not in domains and "prehistory" in settings.domains:
+        domains.append("prehistory")
+    return domains
+
+
+def regions_for(continents: Iterable[str], countries: Iterable[str], settings: Settings,
+                country_continents: Optional[dict[str, list[str]]] = None) -> list[str]:
+    """Region names from continents; with none, from the countries."""
+    regions: list[str] = []
+
+    def add(name: Optional[str]) -> None:
+        if name and name not in regions:
+            regions.append(name)
+
+    for c in continents:
+        add(settings.regions.get(c))
+    if not regions:
+        for country in countries:
+            add(settings.country_regions.get(country))
+            for c in (country_continents or {}).get(country, []):
+                add(settings.regions.get(c))
+    return regions
+
+
+def build_record(item: ItemData, settings: Settings,
+                 ancestors: Optional[Ancestors] = None) -> tuple[Optional[dict], Optional[str]]:
     """Turn fetched data into an event record, or (None, rejection reason)."""
     if not item.title:
         return None, "no English label"
@@ -234,7 +291,7 @@ def build_record(item: ItemData, settings: Settings) -> tuple[Optional[dict], Op
         if end.sort_key() < start.sort_key():
             conflict = True
 
-    class_infos = [settings.classes[c] for c in item.classes if c in settings.classes]
+    class_infos = class_infos_for(item.classes, settings, ancestors)
     kind = None
     for k in KIND_PRIORITY:
         if any(ci.kind == k for ci in class_infos):
@@ -250,20 +307,11 @@ def build_record(item: ItemData, settings: Settings) -> tuple[Optional[dict], Op
     if kind == "moment" and end is not None and end != start:
         kind = "process"  # a dated span must show as a band (ED-6)
 
-    domains: list[str] = []
-    for ci in class_infos:
-        if ci.domain and ci.domain not in domains:
-            domains.append(ci.domain)
-    if start.year < PREHISTORY_BEFORE and "prehistory" not in domains and "prehistory" in settings.domains:
-        domains.append("prehistory")
+    domains = domains_for(class_infos, start.year, settings)
     primary = domains[0] if domains else None
     secondary = domains[1:]
 
-    regions: list[str] = []
-    for c in item.continents:
-        name = settings.regions.get(c)
-        if name and name not in regions:
-            regions.append(name)
+    regions = regions_for(item.continents, item.countries, settings)
 
     record = {
         "qid": item.qid,
@@ -286,6 +334,7 @@ def build_record(item: ItemData, settings: Settings) -> tuple[Optional[dict], Op
         "lon": item.coords[1] if item.coords else None,
         "parent_qid": item.part_of[0] if item.part_of else None,
         "classes": item.classes,
+        "countries": item.countries,
         "enwiki_title": item.enwiki_title,
         "sitelinks": item.sitelinks,
         "wikipedia_languages": item.wikipedia_languages,

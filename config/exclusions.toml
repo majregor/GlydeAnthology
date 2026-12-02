@@ -4,7 +4,12 @@
 # here. Edit freely: changes apply on the next run of `python -m anthology sweep`.
 #
 # [[class]] entries exclude items whose "instance of" (P31) is the given
-# Wikidata class. Check a QID at https://www.wikidata.org/wiki/<QID>.
+# Wikidata class. `python -m anthology reclassify` also excludes items whose
+# class is a subclass of it (via "subclass of", P279), so "city" covers
+# "big city", "port city" and so on. Check a QID at
+# https://www.wikidata.org/wiki/<QID>.
+# [[keep]] entries protect a class and all of its subclasses: they are never
+# excluded through a listed ancestor.
 # [[title_pattern]] entries exclude items whose English label matches the
 # regular expression (case-insensitive).
 
@@ -71,6 +76,36 @@ label = "Wikimedia list article"
 [[class]]
 qid = "Q4167836"
 label = "Wikimedia category"
+
+[[class]]
+qid = "Q6256"
+label = "country"
+
+[[class]]
+qid = "Q515"
+label = "city"
+
+[[class]]
+qid = "Q486972"
+label = "human settlement"
+
+[[class]]
+qid = "Q15284"
+label = "municipality"
+
+# Historical states are events in the timeline, even though they are
+# subclasses of broader excluded classes.
+[[keep]]
+qid = "Q3024240"
+label = "historical country"
+
+[[keep]]
+qid = "Q48349"
+label = "empire"
+
+[[keep]]
+qid = "Q164950"
+label = "dynasty"
 
 [[title_pattern]]
 pattern = "\\bby-election\\b"

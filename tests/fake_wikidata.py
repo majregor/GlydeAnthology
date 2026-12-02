@@ -11,13 +11,14 @@ E = "http://www.wikidata.org/entity/"
 
 
 def item(qid, title, *, classes=(), dates=None, sitelinks=50, languages=40,
-         continents=(), part_of=(), coords=None, enwiki=None, description=None):
+         continents=(), part_of=(), coords=None, enwiki=None, description=None,
+         countries=()):
     """dates: {pid: [(wdqs_time, precision, sourced), ...]}"""
     return {
         "qid": qid, "title": title, "classes": list(classes), "dates": dates or {},
         "sitelinks": sitelinks, "languages": languages, "continents": list(continents),
         "part_of": list(part_of), "coords": coords, "enwiki": enwiki or title,
-        "description": description,
+        "description": description, "countries": list(countries),
     }
 
 
@@ -28,14 +29,24 @@ def _year(time: str) -> int:
 
 
 class FakeWikidata:
-    def __init__(self, items, *, fail_slices=(), fail_detail_for=()):
+    def __init__(self, items, *, fail_slices=(), fail_detail_for=(), parents=None, country_continents=None):
         self.items = {i["qid"]: i for i in items}
         self.fail_slices = set(fail_slices)  # {(start_year, end_year)}
         self.fail_detail_for = set(fail_detail_for)
         self.slice_calls: list[tuple[int, int]] = []
+        self.parents = parents or {}  # class QID -> direct superclasses (P279)
+        self.country_continents = country_continents or {}  # country QID -> continents (P30)
+        self.calls = 0
 
     def request_json(self, url, *, params=None, form=None, accept=None):
         q = form["query"]
+        self.calls += 1
+        if "wdt:P279 ?parent" in q:
+            return self._parents(re.findall(r"wd:(Q\d+)", q))
+        if "wdt:P17 ?country ." in q and "SELECT ?item ?country" in q:
+            return self._countries(re.findall(r"wd:(Q\d+)", q))
+        if "wdt:P30 ?continent ." in q:
+            return self._continents(re.findall(r"wd:(Q\d+)", q))
         if q.startswith("SELECT DISTINCT ?item"):
             return self._slice(q)
         qids = re.findall(r"wd:(Q\d+)", q)
@@ -79,6 +90,7 @@ class FakeWikidata:
                 "classes": " ".join(it["classes"]),
                 "partOfs": " ".join(it["part_of"]),
                 "continents": " ".join(it["continents"]),
+                "countries": " ".join(it["countries"]),
             }
             if it["description"]:
                 row["itemDescription"] = it["description"]
@@ -108,5 +120,26 @@ class FakeWikidata:
         rows = [
             {"item": {"value": E + q}, "languages": {"value": str(self.items[q]["languages"])}}
             for q in qids if q in self.items and self.items[q]["languages"]
+        ]
+        return {"results": {"bindings": rows}}
+
+    def _parents(self, qids):
+        rows = [
+            {"class": {"value": E + c}, "parent": {"value": E + p}}
+            for c in qids for p in self.parents.get(c, [])
+        ]
+        return {"results": {"bindings": rows}}
+
+    def _countries(self, qids):
+        rows = [
+            {"item": {"value": E + q}, "country": {"value": E + c}}
+            for q in qids if q in self.items for c in self.items[q]["countries"]
+        ]
+        return {"results": {"bindings": rows}}
+
+    def _continents(self, qids):
+        rows = [
+            {"country": {"value": E + c}, "continent": {"value": E + k}}
+            for c in qids for k in self.country_continents.get(c, [])
         ]
         return {"results": {"bindings": rows}}
