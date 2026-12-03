@@ -166,7 +166,7 @@ change any code.
 | `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes, and coverage thresholds and targets |
 | `discovery.toml` | D2 timeline pages and the century and year ranges, D3 Vital Articles pages, and title patterns to skip (dates, other lists) |
 | `seeds.toml` | D4 curated lists: article titles, Wikidata IDs or reference pages whose links are candidates |
-| `exclusions.toml` | What the sweep and `reclassify` drop: Wikidata classes such as humans, species, stars, countries and cities (subclasses are covered by `reclassify`), `[[keep]]` classes that are never dropped through an ancestor, and title patterns |
+| `exclusions.toml` | What the sweep and `reclassify` drop. `[[class]]` entries exclude a Wikidata class and its subclasses (places, organizations, year pages, sports leagues). `[[keep]]` entries protect an event: if any of its classes descends from a keep class (occurrence, creative work, historical country, religion, built structure and so on), it stays even if another class is excluded. A `[[class]]` with `always = true` is excluded even when a keep class applies. Title patterns drop items by name |
 | `classes.toml` | The domain list, continent-to-region and country-to-region mappings, and which Wikidata classes (and their subclasses, via `reclassify`) map to which kind and domain |
 
 **Time slices.** If a century times out on Wikidata, add a narrower slice block

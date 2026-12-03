@@ -162,3 +162,39 @@ def test_sweep_derives_region_from_country(conn, settings, exclusions):
     wikidata.sweep(conn, FakeWikidata([it]), settings, exclusions, slices=[(1600, 1800)])
     assert event(conn, "Q50")["regions"] == ["Europe"]
     assert event(conn, "Q50")["countries"] == ["Q142"]
+
+
+def test_keep_applies_to_the_whole_item():
+    # The Ottoman Empire is typed both as a historical country (kept) and as a
+    # sovereign state (excluded): one kept class keeps the item.
+    excl = ExclusionList(classes={"Q6256": "country"}, keep={"Q3024240": "historical country"})
+    anc = {"Q3624078": ["Q6256"], "Q3024240": []}.get
+    assert excl.reason(["Q3624078", "Q3024240"], "Ottoman Empire", lambda q: anc(q, [])) is None
+    assert excl.reason(["Q3624078"], "France", lambda q: anc(q, [])) is not None
+
+
+def test_always_wins_over_keep():
+    # "Events in a specific year" pages descend from creative work (kept), but
+    # are listed with always = true.
+    excl = ExclusionList(keep={"Q17537576": "creative work"},
+                         always={"Q18340514": "events in a specific year or time period"})
+    anc = {"Q18340514": ["Q17537576"], "Q7725634": ["Q17537576"]}.get
+    assert excl.reason(["Q18340514"], "2018 in film", lambda q: anc(q, [])).startswith(
+        "excluded class Q18340514")
+    assert excl.reason(["Q7725634"], "Iliad", lambda q: anc(q, [])) is None
+
+
+def test_title_pattern_wins_over_keep():
+    import re
+    excl = ExclusionList(keep={"Q17537576": "creative work"},
+                         patterns=[(re.compile(r"^list of\b", re.I), "list articles")])
+    assert excl.reason(["Q17537576"], "List of battles") is not None
+
+
+def test_always_entries_load_separately(tmp_path):
+    path = tmp_path / "exclusions.toml"
+    path.write_text('[[class]]\nqid = "Q43229"\nlabel = "organization"\n\n'
+                    '[[class]]\nqid = "Q577"\nlabel = "year"\nalways = true\n')
+    excl = ExclusionList.load(path)
+    assert excl.classes == {"Q43229": "organization"}
+    assert excl.always == {"Q577": "year"}

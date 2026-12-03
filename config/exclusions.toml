@@ -8,18 +8,26 @@
 # class is a subclass of it (via "subclass of", P279), so "city" covers
 # "big city", "port city" and so on. Check a QID at
 # https://www.wikidata.org/wiki/<QID>.
-# [[keep]] entries protect a class and all of its subclasses: they are never
-# excluded through a listed ancestor.
+# A [[class]] entry with `always = true` excludes the item even when a [[keep]]
+# class also applies. Use it for things that are never events (year pages,
+# sports leagues, films), which Wikidata sometimes files under kept classes.
+# [[keep]] entries protect an item: if any of its classes is, or descends
+# from, a keep class, the item is kept. This is decided for the whole item,
+# so the Ottoman Empire stays although it is also typed as a country.
+# Order of checks: always-classes, then title patterns, then keep, then the
+# other [[class]] entries.
 # [[title_pattern]] entries exclude items whose English label matches the
 # regular expression (case-insensitive).
 
 [[class]]
 qid = "Q5"
 label = "human (people are a separate layer)"
+always = true
 
 [[class]]
 qid = "Q16521"
 label = "taxon (species)"
+always = true
 
 [[class]]
 qid = "Q11344"
@@ -44,38 +52,47 @@ label = "continent"
 [[class]]
 qid = "Q27020041"
 label = "sports season"
+always = true
 
 [[class]]
 qid = "Q11424"
 label = "film"
+always = true
 
 [[class]]
 qid = "Q5398426"
 label = "television series"
+always = true
 
 [[class]]
 qid = "Q21191270"
 label = "television series episode"
+always = true
 
 [[class]]
 qid = "Q482994"
 label = "album"
+always = true
 
 [[class]]
 qid = "Q7889"
 label = "video game"
+always = true
 
 [[class]]
 qid = "Q4167410"
 label = "Wikimedia disambiguation page"
+always = true
 
 [[class]]
 qid = "Q13406463"
 label = "Wikimedia list article"
+always = true
 
 [[class]]
 qid = "Q4167836"
 label = "Wikimedia category"
+always = true
 
 [[class]]
 qid = "Q6256"
@@ -106,6 +123,201 @@ label = "empire"
 [[keep]]
 qid = "Q164950"
 label = "dynasty"
+
+# --- Added after measuring the real database (Dec 2026) ---------------------
+# Context entities: places, organizations and objects. Real events that are
+# also typed as these are protected by the [[keep]] list below.
+
+[[class]]
+qid = "Q2221906"
+label = "geographic location (cities, regions, states, admin areas, natural features)"
+
+[[class]]
+qid = "Q43229"
+label = "organization (companies, clubs, parties, universities, agencies)"
+
+[[class]]
+qid = "Q6999"
+label = "astronomical object"
+
+# Never events, even when Wikidata files them under a kept class.
+
+[[class]]
+qid = "Q577"
+label = "year"
+always = true
+
+[[class]]
+qid = "Q3186692"
+label = "calendar year"
+always = true
+
+[[class]]
+qid = "Q47018478"
+label = "calendar month of a given year"
+always = true
+
+[[class]]
+qid = "Q18340514"
+label = "events in a specific year or time period, such as 2018 in film"
+always = true
+
+[[class]]
+qid = "Q39911"
+label = "decade"
+always = true
+
+[[class]]
+qid = "Q578"
+label = "century"
+always = true
+
+[[class]]
+qid = "Q36507"
+label = "millennium"
+always = true
+
+[[class]]
+qid = "Q17442446"
+label = "Wikimedia internal item (lists, timelines, indexes)"
+always = true
+
+[[class]]
+qid = "Q26132862"
+label = "Olympic sports discipline event"
+always = true
+
+[[class]]
+qid = "Q26213387"
+label = "Olympic delegation"
+always = true
+
+[[class]]
+qid = "Q53945096"
+label = "group during sports competition"
+always = true
+
+[[class]]
+qid = "Q623109"
+label = "sports league"
+always = true
+
+[[class]]
+qid = "Q4164871"
+label = "position (offices and posts)"
+always = true
+
+[[class]]
+qid = "Q186516"
+label = "national flag"
+always = true
+
+[[class]]
+qid = "Q62447"
+label = "aerodrome (airports)"
+always = true
+
+[[class]]
+qid = "Q15773347"
+label = "film character"
+always = true
+
+[[class]]
+qid = "Q1114461"
+label = "comics character"
+always = true
+
+[[class]]
+qid = "Q15711870"
+label = "animated character"
+always = true
+
+[[class]]
+qid = "Q20667921"
+label = "type of French administrative division"
+always = true
+
+# Events, works and polities that are also typed as places or organizations.
+
+[[keep]]
+qid = "Q11514315"
+label = "historical period"
+
+[[keep]]
+qid = "Q9174"
+label = "religion"
+
+[[keep]]
+qid = "Q879146"
+label = "Christian denomination"
+
+[[keep]]
+qid = "Q34651"
+label = "Christian Church"
+
+[[keep]]
+qid = "Q13414953"
+label = "religious denomination"
+
+[[keep]]
+qid = "Q2061186"
+label = "religious order"
+
+[[keep]]
+qid = "Q2915955"
+label = "philosophical movement"
+
+[[keep]]
+qid = "Q49773"
+label = "social movement"
+
+[[keep]]
+qid = "Q2738074"
+label = "political movement"
+
+[[keep]]
+qid = "Q968159"
+label = "art movement"
+
+[[keep]]
+qid = "Q811979"
+label = "built structure (landmark buildings and monuments)"
+
+[[keep]]
+qid = "Q839954"
+label = "archaeological site"
+
+[[keep]]
+qid = "Q1190554"
+label = "occurrence (wars, revolutions, disasters, protests and other events)"
+
+[[keep]]
+qid = "Q17537576"
+label = "creative work (books, paintings, music)"
+
+[[keep]]
+qid = "Q131569"
+label = "treaty"
+
+[[keep]]
+qid = "Q25956"
+label = "space station"
+
+[[keep]]
+qid = "Q26540"
+label = "artificial satellite"
+
+[[keep]]
+qid = "Q162157"
+label = "chartered company"
+
+[[keep]]
+qid = "Q26236686"
+label = "East India company"
+
+[[keep]]
+qid = "Q3937"
+label = "supernova"
 
 [[title_pattern]]
 pattern = "\\bby-election\\b"

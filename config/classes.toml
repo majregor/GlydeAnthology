@@ -58,31 +58,222 @@ Q408 = "Oceania"
 # A mapping also applies to subclasses of the class (found by `reclassify`),
 # unless the subclass has its own entry.
 [classes]
+
+# war
 Q198 = { kind = "process", domain = "war", label = "war" }
+Q350604 = { kind = "process", domain = "war", label = "armed conflict" }
 Q178561 = { kind = "moment", domain = "war", label = "battle" }
 Q1261499 = { kind = "moment", domain = "war", label = "naval battle" }
 Q188055 = { kind = "moment", domain = "war", label = "siege" }
+Q645883 = { kind = "moment", domain = "war", label = "military operation" }
+Q467011 = { kind = "moment", domain = "war", label = "invasion" }
+Q831663 = { kind = "process", domain = "war", label = "military campaign" }
+Q8465 = { kind = "process", domain = "war", label = "civil war" }
+Q135010 = { kind = "moment", domain = "war", label = "war crime" }
+Q766875 = { kind = "process", domain = "war", label = "ethnic conflict" }
+
+# politics
 Q131569 = { kind = "moment", domain = "politics", label = "treaty" }
 Q10931 = { kind = "process", domain = "politics", label = "revolution" }
-Q7755 = { kind = "creation", domain = "society", label = "constitution" }
-Q7748 = { kind = "creation", domain = "society", label = "law" }
-Q49773 = { kind = "process", domain = "society", label = "social movement" }
+Q45382 = { kind = "moment", domain = "politics", label = "coup d'état" }
+Q124734 = { kind = "process", domain = "politics", label = "rebellion" }
+Q108974081 = { kind = "moment", domain = "politics", label = "election" }
+Q1063239 = { domain = "politics", label = "polity" }
 Q3024240 = { kind = "period", domain = "politics", label = "historical country" }
 Q48349 = { kind = "period", domain = "politics", label = "empire" }
 Q164950 = { kind = "period", domain = "politics", label = "dynasty" }
-Q11514315 = { kind = "period", label = "historical period" }
-Q8065 = { kind = "moment", domain = "environment", label = "natural disaster" }
-Q7944 = { kind = "moment", domain = "environment", label = "earthquake" }
+Q2738074 = { kind = "process", domain = "politics", label = "political movement" }
+Q1464916 = { kind = "moment", domain = "politics", label = "declaration of independence" }
+Q1140229 = { kind = "moment", domain = "politics", label = "political union" }
+Q484652 = { domain = "politics", label = "international organization" }
+Q11514315 = { kind = "period", domain = "politics", label = "historical period" }
+Q630830 = { kind = "period", domain = "politics", label = "era" }
+Q6428674 = { kind = "period", domain = "politics", label = "era" }
+Q24706 = { kind = "period", domain = "politics", label = "Japanese era name" }
+Q17522177 = { kind = "period", domain = "politics", label = "age" }
+Q40231 = { kind = "moment", domain = "politics", label = "public election" }
+Q35749 = { domain = "politics", label = "parliament" }
+Q900406 = { kind = "process", domain = "politics", label = "reform" }
+Q12909644 = { kind = "process", domain = "politics", label = "political ideology" }
+
+# society
+Q7755 = { kind = "creation", domain = "society", label = "constitution" }
+Q7748 = { kind = "creation", domain = "society", label = "law" }
+Q49371 = { kind = "creation", domain = "society", label = "legislation" }
+Q2334719 = { kind = "moment", domain = "society", label = "legal case" }
+Q327000 = { kind = "moment", domain = "society", label = "court decision" }
+Q49773 = { kind = "process", domain = "society", label = "social movement" }
+Q3199915 = { kind = "moment", domain = "society", label = "massacre" }
+Q41397 = { kind = "process", domain = "society", label = "genocide" }
+Q2223653 = { kind = "moment", domain = "society", label = "terrorist attack" }
+Q83267 = { kind = "moment", domain = "society", label = "crime" }
+Q273120 = { kind = "moment", domain = "society", label = "protest" }
+Q49776 = { kind = "moment", domain = "society", label = "strike" }
+Q8458 = { domain = "society", label = "human rights" }
+Q41710 = { domain = "society", label = "ethnic group" }
+Q4204501 = { domain = "society", label = "historical ethnic group" }
+Q49848 = { kind = "creation", domain = "society", label = "document" }
+Q851824 = { kind = "process", domain = "society", label = "persecution" }
+
+# religion
+Q9174 = { kind = "creation", domain = "religion", label = "religion" }
+Q879146 = { domain = "religion", label = "Christian denomination" }
+Q34651 = { domain = "religion", label = "Christian Church" }
+Q2061186 = { domain = "religion", label = "religious order" }
+Q13414953 = { domain = "religion", label = "religious denomination" }
+Q51645 = { kind = "moment", domain = "religion", label = "ecumenical council" }
+Q179461 = { kind = "creation", domain = "religion", label = "religious text" }
+Q2915955 = { kind = "process", domain = "religion", label = "philosophical movement" }
+Q1387659 = { kind = "creation", domain = "religion", label = "school of thought" }
+Q5891 = { domain = "religion", label = "philosophy" }
+
+# arts
+Q17537576 = { kind = "creation", domain = "arts", label = "creative work" }
+Q838948 = { kind = "creation", domain = "arts", label = "work of art" }
+Q7725634 = { kind = "creation", domain = "arts", label = "literary work" }
+Q3305213 = { kind = "creation", domain = "arts", label = "painting" }
+Q105543609 = { kind = "creation", domain = "arts", label = "musical work/composition" }
+Q188451 = { kind = "creation", domain = "arts", label = "music genre" }
+Q1792644 = { kind = "process", domain = "arts", label = "art style" }
+Q968159 = { kind = "process", domain = "arts", label = "art movement" }
+Q32880 = { kind = "process", domain = "arts", label = "architectural style" }
+Q811979 = { kind = "creation", domain = "arts", label = "built structure" }
+Q41176 = { kind = "creation", domain = "arts", label = "building" }
+Q4989906 = { kind = "creation", domain = "arts", label = "monument" }
+Q839954 = { domain = "arts", label = "archaeological site" }
+Q47461344 = { kind = "creation", domain = "arts", label = "written work" }
+Q110295396 = { kind = "creation", domain = "arts", label = "type of musical instrument" }
+
+# culture
+Q11424 = { kind = "creation", domain = "culture", label = "film" }
+Q5398426 = { kind = "creation", domain = "culture", label = "television series" }
+Q7889 = { kind = "creation", domain = "culture", label = "video game" }
+Q349 = { kind = "creation", domain = "culture", label = "sport" }
+Q31629 = { kind = "creation", domain = "culture", label = "type of sport" }
+Q16510064 = { kind = "moment", domain = "culture", label = "sporting event" }
+Q18608583 = { domain = "culture", label = "recurring sporting event" }
+Q618779 = { kind = "creation", domain = "culture", label = "award" }
+Q132241 = { domain = "culture", label = "festival" }
+Q11410 = { kind = "creation", domain = "culture", label = "game" }
+Q1445650 = { domain = "culture", label = "holiday" }
+Q2558684 = { domain = "culture", label = "world day" }
+Q18127 = { domain = "culture", label = "record label" }
+
+# science
+Q3239681 = { kind = "creation", domain = "science", label = "scientific theory" }
+Q17737 = { kind = "creation", domain = "science", label = "theory" }
+Q12772819 = { kind = "moment", domain = "science", label = "discovery" }
+Q214070 = { kind = "creation", domain = "science", label = "physical law" }
+Q11862829 = { kind = "creation", domain = "science", label = "academic discipline" }
+Q1047113 = { kind = "creation", domain = "science", label = "field of study" }
+Q65943 = { kind = "creation", domain = "science", label = "theorem" }
+Q24034552 = { kind = "creation", domain = "science", label = "mathematical concept" }
+Q47574 = { kind = "creation", domain = "science", label = "unit of measurement" }
+Q12132 = { kind = "creation", domain = "science", label = "calendar system" }
+Q3937 = { kind = "moment", domain = "science", label = "supernova" }
+Q113145171 = { kind = "creation", domain = "science", label = "type of chemical entity" }
+Q22675015 = { kind = "creation", domain = "science", label = "type of quantum particle" }
+Q1293220 = { domain = "science", label = "physical phenomenon" }
+Q47154513 = { kind = "creation", domain = "science", label = "structural class of chemical entities" }
+Q408891 = { kind = "creation", domain = "science", label = "scientific law" }
+Q732744 = { kind = "creation", domain = "science", label = "chemical classification" }
+
+# technology
+Q11016 = { kind = "creation", domain = "technology", label = "technology" }
+Q39546 = { kind = "creation", domain = "technology", label = "physical tool" }
+Q12579633 = { kind = "creation", domain = "technology", label = "invention" }
+Q11019 = { kind = "creation", domain = "technology", label = "machine" }
+Q42889 = { kind = "creation", domain = "technology", label = "vehicle" }
+Q68 = { kind = "creation", domain = "technology", label = "computer" }
+Q7397 = { kind = "creation", domain = "technology", label = "software" }
+Q9143 = { kind = "creation", domain = "technology", label = "programming language" }
+Q728 = { kind = "creation", domain = "technology", label = "weapon" }
+Q1087786 = { kind = "creation", domain = "technology", label = "standard" }
+Q25956 = { kind = "creation", domain = "technology", label = "space station" }
+Q26540 = { kind = "creation", domain = "technology", label = "artificial satellite" }
+Q124078422 = { kind = "creation", domain = "technology", label = "weapon type" }
+Q62008942 = { kind = "creation", domain = "technology", label = "electronic device model" }
+Q5503 = { kind = "creation", domain = "technology", label = "rapid transit" }
+Q2235308 = { kind = "creation", domain = "technology", label = "ship type" }
+Q140424281 = { kind = "creation", domain = "technology", label = "type of device" }
+Q214609 = { domain = "technology", label = "material" }
+Q42314054 = { kind = "creation", domain = "technology", label = "ammunition model" }
+Q2424752 = { kind = "creation", domain = "technology", label = "product" }
+Q125517960 = { kind = "creation", domain = "technology", label = "type of electronic component" }
+Q135841149 = { kind = "creation", domain = "technology", label = "engine class" }
+Q17155032 = { kind = "creation", domain = "technology", label = "software category" }
+Q140424465 = { kind = "creation", domain = "technology", label = "type of vehicle" }
+
+# medicine
+Q12136 = { domain = "medicine", label = "disease" }
 Q3241045 = { kind = "process", domain = "medicine", label = "disease outbreak" }
 Q44512 = { kind = "process", domain = "medicine", label = "epidemic" }
 Q12184 = { kind = "process", domain = "medicine", label = "pandemic" }
-Q11016 = { kind = "creation", domain = "technology", label = "technology" }
-Q39546 = { kind = "creation", domain = "technology", label = "tool" }
-Q571 = { kind = "creation", domain = "arts", label = "book" }
-Q7725634 = { kind = "creation", domain = "arts", label = "literary work" }
-Q3305213 = { kind = "creation", domain = "arts", label = "painting" }
-Q838948 = { kind = "creation", domain = "arts", label = "work of art" }
-Q41176 = { kind = "creation", domain = "arts", label = "building" }
-Q9174 = { kind = "creation", domain = "religion", label = "religion" }
-Q5389 = { kind = "moment", domain = "culture", label = "Olympic Games" }
+Q796194 = { kind = "creation", domain = "medicine", label = "medical procedure" }
+Q8386 = { kind = "creation", domain = "medicine", label = "drug" }
+Q112193867 = { domain = "medicine", label = "type of disease" }
+
+# economy
+Q8142 = { kind = "creation", domain = "economy", label = "currency" }
+Q290178 = { kind = "process", domain = "economy", label = "economic crisis" }
+Q114380 = { kind = "process", domain = "economy", label = "financial crisis" }
+Q1020018 = { kind = "moment", domain = "economy", label = "stock market crash" }
+Q252550 = { kind = "moment", domain = "economy", label = "trade agreement" }
+Q162157 = { domain = "economy", label = "chartered company" }
+Q783794 = { domain = "economy", label = "company" }
+Q167270 = { domain = "economy", label = "trademark" }
+Q431289 = { domain = "economy", label = "brand" }
+Q207781 = { kind = "process", domain = "economy", label = "economic bubble" }
+
+# exploration
 Q2401485 = { kind = "process", domain = "exploration", label = "expedition" }
+Q366301 = { kind = "process", domain = "exploration", label = "research expedition" }
+Q2133344 = { kind = "moment", domain = "exploration", label = "space mission" }
+Q752783 = { kind = "moment", domain = "exploration", label = "human spaceflight" }
+Q5916 = { kind = "moment", domain = "exploration", label = "spaceflight" }
+Q177626 = { kind = "process", domain = "exploration", label = "human migration" }
+Q21605492 = { kind = "process", domain = "exploration", label = "NASA program" }
+Q13226541 = { kind = "process", domain = "exploration", label = "human spaceflight program" }
+
+# communication
+Q8192 = { kind = "creation", domain = "communication", label = "writing system" }
+Q9779 = { kind = "creation", domain = "communication", label = "alphabet" }
+Q11032 = { kind = "creation", domain = "communication", label = "newspaper" }
+Q41298 = { kind = "creation", domain = "communication", label = "magazine" }
+Q35127 = { kind = "creation", domain = "communication", label = "website" }
+Q11033 = { domain = "communication", label = "mass media" }
+Q1616075 = { domain = "communication", label = "television station" }
+Q14350 = { domain = "communication", label = "radio station" }
+Q3220391 = { kind = "creation", domain = "communication", label = "social networking service" }
+Q418 = { domain = "communication", label = "telecommunications" }
+Q34770 = { domain = "communication", label = "language" }
+
+# agriculture
+Q622852 = { domain = "agriculture", label = "domesticated animal" }
+Q2095 = { domain = "agriculture", label = "food" }
+Q746549 = { kind = "creation", domain = "agriculture", label = "dish" }
+Q114392939 = { domain = "agriculture", label = "drink brand" }
+
+# environment
+Q8065 = { kind = "moment", domain = "environment", label = "natural disaster" }
+Q3839081 = { kind = "moment", domain = "environment", label = "disaster" }
+Q7944 = { kind = "moment", domain = "environment", label = "earthquake" }
+Q7692360 = { kind = "moment", domain = "environment", label = "volcanic eruption" }
+Q168247 = { kind = "process", domain = "environment", label = "famine" }
+Q8068 = { kind = "moment", domain = "environment", label = "flood" }
+Q8092 = { kind = "moment", domain = "environment", label = "tropical cyclone" }
+Q744913 = { kind = "moment", domain = "environment", label = "aviation accident" }
+Q852190 = { kind = "moment", domain = "environment", label = "shipwreck" }
+Q838718 = { kind = "moment", domain = "environment", label = "city fire" }
+Q49367 = { kind = "period", domain = "environment", label = "ice age" }
+
+# prehistory
+Q465299 = { kind = "period", domain = "prehistory", label = "archaeological culture" }
+Q15401633 = { kind = "period", domain = "prehistory", label = "archaeological period" }
+
+# no domain
+Q2718886 = { kind = "period", label = "civilization" }
+
+# kept from the earlier list
+Q571 = { kind = "creation", domain = "arts", label = "book" }
+Q5389 = { kind = "moment", domain = "culture", label = "Olympic Games" }
