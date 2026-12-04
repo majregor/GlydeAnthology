@@ -1,0 +1,83 @@
+# Keyword lists for the `media` command. All patterns are case-insensitive
+# regular expressions. Category patterns are tried on each Commons category of
+# a file; file name patterns on the name without "File:".
+
+[decorative]
+# Files smaller than this on the long side are decoration, whatever else is true.
+min_long_side = 200
+# Mostly icons, logos and flags. Maps in these formats are kept.
+mime_types = ["image/svg+xml", "image/gif"]
+file_name_patterns = [
+  '\bicon\.(svg|png|gif|jpg)$',
+  '\blogo\b',
+  '^flag of ',
+  '\bflag\.svg$',
+  '\bcoat of arms\b',
+  '^(coa|arms) of ',
+  '\bsignature\b',
+  '^(commons|wikidata|wikisource|wikiquote|wiktionary|wikinews)[- ]',
+  '\b(ambox|disambig|padlock|question book|pictogram|stub)\b',
+]
+category_patterns = [
+  '^icons?$',
+  '\b(svg|computer|software|ui|interface|wikimedia) icons?\b',
+  '\blogos?\b',
+  '^(svg )?(national )?flags? of\b',
+  '^(svg )?coats? of arms\b',
+  '\bsignatures?( of\b|$)',
+  '\bpictograms?\b',
+]
+
+[types]
+# Checked in this order against categories and the file name, then the
+# description; anything else is a photograph (artwork if made before 1826).
+map = ['\bmaps?\b', '\bcartograph']
+artwork = [
+  '\bpaintings?\b', '\bdrawings?\b', '\bengravings?\b', '\blithographs?\b', '\bwoodcuts?\b',
+  '\betchings?\b', '\billustrations?\b', '\bartworks?\b', '\bframes? from tapestr', '\btapestr',
+  '\bfrescoe?s\b', '\bfresco\b', '\bminiatures?\b', '\bposters?\b', '\breconstructions?\b',
+]
+document = [
+  '\bdocuments?\b', '\bmanuscripts?\b', '\bletters\b', '\bnewspapers?\b', '\btreat(y|ies)\b',
+  '\bcharters?\b', '\btitle pages?\b', '\bposters? text\b', '\bdecrees?\b', '\btelegrams?\b',
+]
+artifact = [
+  '\bartifacts?\b', '\bartefacts?\b', '\bpottery\b', '\bstone tools?\b', '\bhand ?axes?\b',
+  '\bcoins?\b', '\bfossils?\b', '\bfigurines?\b', '\bamulets?\b', '\bmuseum objects\b', '\bskulls?\b',
+]
+
+# For events before 3000 BCE these are preferred, and labeled (MC-12).
+[prehistory]
+reconstruction = ['\breconstruct', '\breplicas?\b']
+site = [
+  '\barchaeological sites?\b', '\bexcavations?\b', '\bmegalith', '\bcaves?\b', '\bdolmens?\b',
+  '\bstone circles?\b', '\bruins\b', '\bworld heritage sites?\b',
+]
+artifact = [
+  '\bartifacts?\b', '\bartefacts?\b', '\bpottery\b', '\bstone tools?\b', '\bhand ?axes?\b',
+  '\bfigurines?\b', '\bfossils?\b', '\bcave paintings?\b', '\brock art\b', '\bskulls?\b', '\btablets?\b',
+]
+
+[sensitive]
+# An event is sensitive (every item is flagged) when it is in one of these
+# domains, is an instance of one of these Wikidata classes, or its title or
+# description matches a keyword.
+event_domains = ["war"]
+event_classes = [
+  "Q198", "Q350604", "Q178561", "Q188055", "Q8465", "Q135010", "Q766875",  # war and battles
+  "Q3199915", "Q41397", "Q2223653", "Q851824",                             # massacre, genocide, terrorism, persecution
+  "Q8065", "Q3839081", "Q7944", "Q7692360", "Q168247", "Q8068", "Q8092",   # disasters
+  "Q744913", "Q852190", "Q838718",
+  "Q3241045", "Q44512", "Q12184",                                          # outbreaks, epidemics
+]
+event_keywords = [
+  '\bwars?\b', '\bbattle\b', '\bsiege\b', '\bgenocide\b', '\bmassacre\b', '\bholocaust\b',
+  '\bterroris(m|t)\b', '\bbombings?\b', '\bdisaster\b', '\bearthquake\b', '\btsunami\b',
+  '\bfamine\b', '\batrocit', '\bexecution\b', '\bpogrom\b', '\bepidemic\b', '\bpandemic\b',
+]
+# A single file is sensitive when one of its categories matches. Add your own.
+file_category_keywords = [
+  '\bdead (bodies|people|persons?|soldiers)\b', '\bcorpses?\b', '\bhuman remains\b', '\bwounds?\b',
+  '\bwounded\b', '\binjur(y|ies|ed)\b', '\bexecutions?\b', '\batrocit', '\bmassacres?\b',
+  '\bmass graves?\b', '\btorture\b', '\bvictims\b',
+]

@@ -3,7 +3,7 @@ name = "glyde-anthology"
 version = "0.1.0"
 description = "Pipeline that discovers, scores and exports pivotal events in human history"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["Pillow>=10", "imagehash>=4.3"]
 
 [project.optional-dependencies]
 test = ["pytest"]
@@ -12,7 +12,7 @@ test = ["pytest"]
 anthology = "anthology.cli:main"
 
 [tool.setuptools]
-packages = ["anthology"]
+packages = ["anthology", "anthology.media"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

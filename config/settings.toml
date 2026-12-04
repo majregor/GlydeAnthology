@@ -4,6 +4,8 @@
 database = "data/anthology.db"
 export_dir = "export"
 report_dir = "data/reports"
+# Downloaded images. Ignored by git when left at the default.
+media_dir = "media"
 
 [http]
 # Wikimedia asks for a descriptive User-Agent with contact details (NF-1).
@@ -84,3 +86,34 @@ min_early_share_tier1 = 0.30     # share of Tier 1 that starts before early_befo
 early_before_year = 1500
 min_domain_tier1 = 15            # Tier 1 events in every domain
 uninhabited_regions = ["Antarctica"]
+min_media_share = 0.95           # share of approved events that need approved media
+
+[media]
+# Events the `media` command processes: these tiers (`--tiers` overrides) and statuses.
+tiers = [1, 2]
+statuses = ["auto_approved", "approved", "needs_review"]
+# Most files looked at per event.
+max_candidates = 25
+# Events whose Wikidata and Wikipedia lookups are fetched together.
+batch_size = 20
+# Smaller images are rejected unless the event has nothing at least this large.
+min_long_side = 1200
+# Items kept per Tier 1 event, and per event in other tiers.
+keep_tier1 = 5
+keep_other = 1
+# Stored JPEG sizes, in pixels on the long side. Images are never enlarged.
+thumbnail_size = 320
+medium_size = 800
+full_size = 1600
+jpeg_quality = 85
+# Perceptual hashes this close (0-64 bits) count as the same picture.
+duplicate_distance = 6
+# Made more than this many years after the event: labeled as a later depiction.
+later_after_years = 10
+# Ranking: source trust, resolution and a date near the event add up; each
+# already selected item of the same type subtracts variety_penalty.
+weight_trust = 1.0
+weight_resolution = 0.3
+weight_near_date = 0.3
+weight_relevance = 1.0           # unused until image-text scoring (Milestone 3c)
+variety_penalty = 0.35

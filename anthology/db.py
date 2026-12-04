@@ -6,6 +6,9 @@
 - Manual edits live in `manual_overrides` and always win over automated
   values, on every re-run (NF-3).
 - Runs and their time slices are tracked so a crashed run resumes (NF-2).
+- Media items are keyed by event, source and file, so re-runs never duplicate
+  them. The owner's approve or reject lives in `media_overrides` and wins over
+  every later run; `media_events` records which events are done.
 """
 
 from __future__ import annotations
@@ -132,6 +135,59 @@ CREATE TABLE IF NOT EXISTS review_queue (
     last_run_id INTEGER,
     PRIMARY KEY (channel, source, title)
 );
+
+CREATE TABLE IF NOT EXISTS media (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    qid TEXT NOT NULL REFERENCES events(qid),
+    source TEXT NOT NULL,
+    file TEXT NOT NULL,
+    origin TEXT,
+    type TEXT,
+    source_url TEXT,
+    original_url TEXT,
+    thumbnail_path TEXT,   -- paths are relative to the media folder
+    medium_path TEXT,
+    full_path TEXT,
+    width INTEGER,
+    height INTEGER,
+    mime TEXT,
+    made_year INTEGER,
+    made_month INTEGER,
+    made_day INTEGER,
+    made_precision INTEGER,
+    depiction_label TEXT,
+    license TEXT,
+    license_url TEXT,
+    author TEXT,
+    attribution TEXT,
+    rejected_reason TEXT,
+    low_resolution INTEGER NOT NULL DEFAULT 0,
+    sensitive INTEGER NOT NULL DEFAULT 0,
+    quality_score REAL,
+    relevance_score REAL,  -- filled by image-text scoring (Milestone 3c)
+    phash TEXT,
+    status TEXT NOT NULL DEFAULT 'candidate',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (qid, source, file)
+);
+
+CREATE TABLE IF NOT EXISTS media_overrides (
+    qid TEXT NOT NULL,
+    source TEXT NOT NULL,
+    file TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    edited_at TEXT NOT NULL,
+    PRIMARY KEY (qid, source, file)
+);
+
+-- One row per event the media command has looked at: done, failed or pending.
+CREATE TABLE IF NOT EXISTS media_events (
+    qid TEXT PRIMARY KEY REFERENCES events(qid),
+    status TEXT NOT NULL,
+    error TEXT,
+    updated_at TEXT NOT NULL
+);
 """
 
 # Columns a sweep writes. Their hash decides whether an event "changed".
@@ -156,6 +212,20 @@ OVERRIDABLE = {
 JSON_FIELDS = {"secondary_domains", "regions", "classes", "countries"}
 
 STATUSES = ("candidate", "auto_approved", "needs_review", "approved", "rejected")
+
+MEDIA_STATUSES = ("candidate", "selected", "rejected")
+MEDIA_DECISIONS = ("approved", "rejected")
+OWNER_REJECTED = "rejected by owner"
+MEDIA_PATH_FIELDS = ("thumbnail_path", "medium_path", "full_path")
+# The media columns a caller may write. Column names cannot be bound as SQL
+# parameters, so each has a fixed statement made from this list alone.
+MEDIA_COLUMNS = (
+    "qid", "source", "file", "origin", "type", "source_url", "original_url", *MEDIA_PATH_FIELDS,
+    "width", "height", "mime", "made_year", "made_month", "made_day", "made_precision",
+    "depiction_label", "license", "license_url", "author", "attribution", "rejected_reason",
+    "low_resolution", "sensitive", "quality_score", "relevance_score", "phash", "status",
+)
+_MEDIA_COLUMN_UPDATES = {c: f"UPDATE media SET {c} = ? WHERE id = ?" for c in MEDIA_COLUMNS}
 
 
 def now() -> str:
@@ -387,6 +457,95 @@ def channels_for(conn: sqlite3.Connection, qid: str) -> list[str]:
         "SELECT DISTINCT channel FROM discovery_records WHERE qid = ? ORDER BY channel", (qid,)
     )
     return [r["channel"] for r in rows]
+
+
+# --- media -----------------------------------------------------------------
+
+def media_for(conn: sqlite3.Connection, qid: str) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM media WHERE qid = ? ORDER BY id", (qid,))]
+
+
+def upsert_media(conn: sqlite3.Connection, row: dict) -> int:
+    """Insert or update the item keyed by (qid, source, file); return its ID.
+
+    Only the columns present in `row` are written. A name outside
+    MEDIA_COLUMNS raises KeyError before anything is written.
+    """
+    ts = now()
+    key = (row["qid"], row["source"], row["file"])
+    updates = [(_MEDIA_COLUMN_UPDATES[column], value) for column, value in row.items()]
+    existing = conn.execute("SELECT id FROM media WHERE qid = ? AND source = ? AND file = ?", key).fetchone()
+    if existing is None:
+        media_id = int(conn.execute(
+            "INSERT INTO media (qid, source, file, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (*key, ts, ts),
+        ).lastrowid)
+    else:
+        media_id = int(existing["id"])
+        conn.execute("UPDATE media SET updated_at = ? WHERE id = ?", (ts, media_id))
+    for statement, value in updates:
+        conn.execute(statement, (value, media_id))
+    return media_id
+
+
+def media_decisions(conn: sqlite3.Connection, qid: str) -> dict[tuple[str, str], str]:
+    """The owner's decisions for one event, keyed by (source, file)."""
+    rows = conn.execute("SELECT source, file, decision FROM media_overrides WHERE qid = ?", (qid,))
+    return {(r["source"], r["file"]): r["decision"] for r in rows}
+
+
+def set_media_override(conn: sqlite3.Connection, media_id: int, decision: Optional[str]) -> dict:
+    """Approve or reject one item by hand (None forgets the decision).
+
+    Applied at once; later runs never overwrite it. The event is queued so the
+    next `media` run downloads an approved file or fills a freed place.
+    Returns the item as it was before the change.
+    """
+    if decision is not None and decision not in MEDIA_DECISIONS:
+        raise ValueError(f"unknown decision {decision!r}; choose from {MEDIA_DECISIONS}")
+    row = conn.execute("SELECT * FROM media WHERE id = ?", (media_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"no media item with ID {media_id}")
+    before = dict(row)
+    key = (row["qid"], row["source"], row["file"])
+    ts = now()
+    if decision is None:
+        conn.execute("DELETE FROM media_overrides WHERE qid = ? AND source = ? AND file = ?", key)
+        status, reason = "candidate", None
+    else:
+        conn.execute(
+            """INSERT INTO media_overrides (qid, source, file, decision, edited_at) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (qid, source, file) DO UPDATE SET
+                 decision = excluded.decision, edited_at = excluded.edited_at""",
+            (*key, decision, ts),
+        )
+        status, reason = ("selected", None) if decision == "approved" else ("rejected", OWNER_REJECTED)
+    conn.execute(
+        "UPDATE media SET status = ?, rejected_reason = ?, updated_at = ? WHERE id = ?",
+        (status, reason, ts, media_id),
+    )
+    if status != "selected":  # only selected items keep files
+        conn.execute(
+            f"UPDATE media SET {', '.join(f'{f} = NULL' for f in MEDIA_PATH_FIELDS)} WHERE id = ?", (media_id,)
+        )
+    mark_media_event(conn, row["qid"], "pending")
+    return before
+
+
+def mark_media_event(conn: sqlite3.Connection, qid: str, status: str, error: Optional[str] = None) -> None:
+    conn.execute(
+        """INSERT INTO media_events (qid, status, error, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (qid) DO UPDATE SET
+             status = excluded.status, error = excluded.error, updated_at = excluded.updated_at""",
+        (qid, status, error, now()),
+    )
+
+
+def events_with_media(conn: sqlite3.Connection) -> set[str]:
+    """Events with at least one selected (or owner-approved) item that has files."""
+    return {r["qid"] for r in conn.execute(
+        "SELECT DISTINCT qid FROM media WHERE status = 'selected' AND full_path IS NOT NULL"
+    )}
 
 
 # --- runs and resumability -------------------------------------------------

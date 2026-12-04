@@ -111,14 +111,23 @@ def coverage_report(conn: sqlite3.Connection, settings: Settings) -> dict[str, A
             "met": domain_counts[d] >= cfg.min_domain_tier1 if tier1 else None,
         })
 
+    with_media = db.events_with_media(conn)
+    approved = [e for e in events if e["status"] in ("approved", "auto_approved")]
+    covered = sum(1 for e in approved if e["qid"] in with_media)
+    share = _share(covered, len(approved))
+    tier1_missing = sum(1 for e in tier1 if e["qid"] not in with_media)
     targets.append({
         "id": "media",
-        "description": "95% of approved events and every Tier 1 event have approved media",
-        "target": None,
-        "actual": None,
-        "count": None,
-        "met": None,
-        "note": "not measured: the media pipeline is Milestone 3",
+        "description": f"{cfg.min_media_share:.0%} of approved events and every Tier 1 event have approved media",
+        "target": cfg.min_media_share,
+        "actual": share,
+        "count": covered,
+        "tier1_without_media": tier1_missing,
+        "met": None if not (approved or tier1) else (
+            (share is None or covered / len(approved) >= cfg.min_media_share) and tier1_missing == 0
+        ),
+        "note": f"{covered} of {len(approved)} approved events have media; "
+                f"{tier1_missing} of {len(tier1)} Tier 1 events have none",
     })
 
     return {
