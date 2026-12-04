@@ -69,6 +69,7 @@ class CoverageSettings:
     min_domain_tier1: int = 15
     # Regions that do not count as inhabited continents for the share target.
     uninhabited_regions: list[str] = field(default_factory=lambda: ["Antarctica"])
+    min_media_share: float = 0.95     # approved events that need approved media
 
 
 @dataclass
@@ -76,6 +77,31 @@ class ClassInfo:
     kind: str | None = None
     domain: str | None = None
     label: str = ""
+
+
+@dataclass
+class MediaSettings:
+    tiers: list[int] = field(default_factory=lambda: [1, 2])
+    statuses: list[str] = field(default_factory=lambda: ["auto_approved", "approved", "needs_review"])
+    max_candidates: int = 25
+    batch_size: int = 20
+    min_long_side: int = 1200
+    keep_tier1: int = 5
+    keep_other: int = 1
+    thumbnail_size: int = 320
+    medium_size: int = 800
+    full_size: int = 1600
+    jpeg_quality: int = 85
+    duplicate_distance: int = 6
+    later_after_years: int = 10
+    weight_trust: float = 1.0
+    weight_resolution: float = 0.3
+    weight_near_date: float = 0.3
+    weight_relevance: float = 1.0
+    variety_penalty: float = 0.35
+
+    def sizes(self) -> dict[str, int]:
+        return {"thumbnail": self.thumbnail_size, "medium": self.medium_size, "full": self.full_size}
 
 
 @dataclass
@@ -96,6 +122,8 @@ class Settings:
     # Region for events with no country, continent or coordinates anywhere on
     # Wikidata (religions, inventions, sports, the Internet). "" turns it off.
     global_region: str = "Global"
+    media_dir: Path = REPO_ROOT / "media"
+    media: MediaSettings = field(default_factory=MediaSettings)
 
 
 def expand_slices(blocks: list[dict]) -> list[tuple[int, int]]:
@@ -163,4 +191,6 @@ def load_settings(config_dir: Path | str | None = None) -> Settings:
         global_region=str(classes_raw.get("global_region", "Global")),
         config_dir=cdir,
         coverage=coverage,
+        media_dir=_path("media_dir", "media"),
+        media=MediaSettings(**raw.get("media", {})),
     )

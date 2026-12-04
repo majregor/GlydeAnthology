@@ -13,6 +13,8 @@ from . import coverage, db, discovery, export, reclassify, scoring, signals, wik
 from .config import Settings, load_settings
 from .exclusions import ExclusionList
 from .httpclient import HttpClient
+from .media import build_sources, pipeline
+from .media.rules import MediaRules
 
 
 def make_client(settings: Settings) -> HttpClient:
@@ -67,6 +69,47 @@ def write_coverage(settings: Settings, conn) -> None:
     print(f"coverage: {len(report['thin_cells'])} thin cells, {len(missed)} targets missed; {path}")
 
 
+def run_media_command(args, settings: Settings, conn, media_dir: Path) -> int:
+    rules = MediaRules.load(settings.config_dir / "media.toml")
+    client = make_client(settings)
+    try:
+        r = pipeline.run_media(
+            conn, build_sources(client), rules, settings.media, media_dir,
+            limit=args.limit, tiers=args.tiers, redo=args.redo, refresh=args.refresh,
+            dry_run=args.dry_run, progress=print,
+        )
+    except ValueError as exc:
+        print(f"media: {exc}", file=sys.stderr)
+        return 2
+    if r.dry_run:
+        for plan in r.plans:
+            print(f"{plan.qid} {plan.title} (Tier {plan.tier}): would select {len(plan.selected)}")
+            for item in plan.selected:
+                print(f"  {item['file']} [{item['type']}, {item['license']}, {item['width']}x{item['height']}]")
+            for reason, n in plan.rejected.items():
+                print(f"  rejected {n}: {reason}")
+        print(f"dry run: {r.processed} events, {r.selected} items would be selected, {r.failed} failed; "
+              "nothing downloaded or stored (near-duplicates are only checked for files hashed earlier)")
+    else:
+        print(f"media: {r.processed} events, {r.selected} items selected, {r.downloads} downloads, "
+              f"{r.failed} failed")
+        write_coverage(settings, conn)
+    return 1 if r.failed else 0
+
+
+def run_media_override(args, conn, media_dir: Path) -> None:
+    decision = {"approve": "approved", "reject": "rejected", "clear": None}[args.action]
+    before = pipeline.override(conn, args.id, decision, media_dir)
+    print(f"{args.action}: media {args.id} ({before['qid']}, {before['file']})")
+    if decision == "approved":
+        if before["rejected_reason"] and before["rejected_reason"] != db.OWNER_REJECTED:
+            print(f"warning: the rules had rejected it: {before['rejected_reason']}")
+        if not before["full_path"]:
+            print("run `media` to download its files; it is exported once they are stored")
+    else:
+        print("run `media` to update this event's selection")
+
+
 def _parse_value(text: str):
     try:
         return json.loads(text)
@@ -78,6 +121,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="anthology", description="Glyde Anthology event pipeline")
     parser.add_argument("--config", type=Path, help="config directory (default: ./config)")
     parser.add_argument("--db", type=Path, help="database path (overrides settings.toml)")
+    parser.add_argument("--media-dir", type=Path, help="media folder (overrides settings.toml)")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -127,10 +171,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("value", nargs="?", help="JSON value (e.g. 1, \"approved\", [\"Asia\"])")
     p.add_argument("--clear", action="store_true", help="remove the override instead")
 
+    p = sub.add_parser("media", help="collect, select and download images from Wikimedia Commons")
+    p.add_argument("--limit", type=int, help="process at most this many events")
+    p.add_argument("--tiers", type=int, nargs="+", choices=(1, 2, 3), help="tiers to process (default: 1 2)")
+    p.add_argument("--redo", nargs="+", metavar="QID", help="process these events again")
+    p.add_argument("--refresh", action="store_true", help="process every eligible event again")
+    p.add_argument("--dry-run", action="store_true",
+                   help="report what would be selected; download and store nothing")
+
+    p = sub.add_parser("media-report", help="summarize media: coverage by tier, types, licenses, rejections")
+    p.add_argument("--event", metavar="QID", help="list one event's items with their IDs instead")
+
+    p = sub.add_parser("media-override", help="approve or reject one media item; later runs keep the decision")
+    p.add_argument("id", type=int, help="media item ID (see media-report --event)")
+    p.add_argument("action", choices=("approve", "reject", "clear"))
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
     settings = load_settings(args.config)
     conn = db.connect(args.db or settings.database)
+    media_dir = args.media_dir or settings.media_dir
 
     if args.command == "sweep":
         exclusions = ExclusionList.load(settings.config_dir / "exclusions.toml")
@@ -201,7 +261,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     if args.command == "export":
-        index = export.export_app(conn, args.out or settings.export_dir, include_unreviewed=args.include_unreviewed)
+        index = export.export_app(conn, args.out or settings.export_dir, include_unreviewed=args.include_unreviewed,
+                                  media_dir=media_dir)
         print(f"exported {index['counts']['events']} events to {args.out or settings.export_dir}")
         return 0
 
@@ -235,6 +296,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 parser.error(str(exc))
         conn.commit()
         print(f"{'cleared' if args.clear else 'set'} {args.field} on {args.qid}")
+        return 0
+
+    if args.command == "media":
+        return run_media_command(args, settings, conn, media_dir)
+
+    if args.command == "media-report":
+        if args.event:
+            for m in db.media_for(conn, args.event):
+                detail = m["rejected_reason"] or ("low resolution" if m["low_resolution"] else "")
+                print(f"{m['id']}\t{m['status']}\t{m['type']}\t{m['license']}\t{m['file']}\t{detail}")
+        else:
+            print(pipeline.render_report(pipeline.media_report(conn, settings.media)))
+        return 0
+
+    if args.command == "media-override":
+        try:
+            run_media_override(args, conn, media_dir)
+        except ValueError as exc:
+            parser.error(str(exc))
         return 0
 
     return 2

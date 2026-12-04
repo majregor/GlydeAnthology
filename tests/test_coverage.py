@@ -53,7 +53,7 @@ def test_thin_cells_and_targets(conn, settings):
     assert "region_share:Antarctica" not in t
     assert t["early_share_tier1"]["actual"] == round(1 / 3, 4) and t["early_share_tier1"]["met"] is True
     assert t["domain_tier1:war"]["actual"] == 1 and t["domain_tier1:war"]["met"] is False
-    assert t["media"]["met"] is None  # not measured until the media pipeline exists
+    assert t["media"]["met"] is False  # measured: no seeded event has media
     assert "region_share:Oceania" in r["targets_missed"]
 
 

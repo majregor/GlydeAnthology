@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections import Counter
 from pathlib import Path
@@ -12,7 +13,8 @@ from . import db
 from .dates import ERAS, era_of
 
 PUBLISHED = ("auto_approved", "approved")
-BACKUP_TABLES = ("events", "discovery_records", "manual_overrides", "runs", "run_slices", "run_candidates", "review_queue")
+BACKUP_TABLES = ("events", "discovery_records", "manual_overrides", "runs", "run_slices", "run_candidates", "review_queue",
+                 "media", "media_overrides", "media_events")
 # Table names cannot be bound as SQL parameters, so each backup query is a
 # fixed literal rather than a string built at run time.
 _BACKUP_QUERIES = {
@@ -23,6 +25,9 @@ _BACKUP_QUERIES = {
     "run_slices": "SELECT * FROM run_slices",
     "run_candidates": "SELECT * FROM run_candidates",
     "review_queue": "SELECT * FROM review_queue",
+    "media": "SELECT * FROM media",
+    "media_overrides": "SELECT * FROM media_overrides",
+    "media_events": "SELECT * FROM media_events",
 }
 
 
@@ -59,8 +64,51 @@ def public_event(e: dict, channels: list[str]) -> dict:
     }
 
 
-def export_app(conn: sqlite3.Connection, out_dir: Path | str, *, include_unreviewed: bool = False) -> dict:
-    """Write index.json and eras/<era>.json. Returns the index."""
+def public_media(m: dict, media_dir: Path, out_dir: Path) -> dict:
+    def relative(stored: str) -> str:
+        return Path(os.path.relpath((media_dir / stored).resolve(), out_dir.resolve())).as_posix()
+
+    return {
+        "type": m["type"],
+        "files": {size: relative(m[f"{size}_path"]) for size in ("thumbnail", "medium", "full")},
+        "width": m["width"],
+        "height": m["height"],
+        "date_made": None if m["made_year"] is None else {
+            p: m[f"made_{p}"] for p in ("year", "month", "day", "precision")
+        },
+        "depiction_label": m["depiction_label"],
+        "license": m["license"],
+        "license_url": m["license_url"],
+        "author": m["author"],
+        "attribution": m["attribution"],
+        "source_url": m["source_url"],
+        "sensitive": bool(m["sensitive"]),
+    }
+
+
+def _media_by_event(conn: sqlite3.Connection, media_dir: Path, out_dir: Path) -> dict[str, list[dict]]:
+    """Selected and owner-approved items that have files, best first."""
+    out: dict[str, list[dict]] = {}
+    for r in conn.execute(
+        "SELECT * FROM media WHERE status = 'selected' AND thumbnail_path IS NOT NULL "
+        "AND medium_path IS NOT NULL AND full_path IS NOT NULL ORDER BY qid, quality_score DESC, id"
+    ):
+        out.setdefault(r["qid"], []).append(public_media(dict(r), media_dir, out_dir))
+    return out
+
+
+def export_app(
+    conn: sqlite3.Connection,
+    out_dir: Path | str,
+    *,
+    include_unreviewed: bool = False,
+    media_dir: Path | str | None = None,
+) -> dict:
+    """Write index.json and eras/<era>.json. Returns the index.
+
+    File paths in each event's `media` list are relative to `out_dir`. Without
+    a `media_dir` the lists are empty.
+    """
     out = Path(out_dir)
     (out / "eras").mkdir(parents=True, exist_ok=True)
     statuses = list(PUBLISHED) + (["candidate", "needs_review"] if include_unreviewed else [])
@@ -73,10 +121,13 @@ def export_app(conn: sqlite3.Connection, out_dir: Path | str, *, include_unrevie
         if r["channel"] not in channels[r["qid"]]:
             channels[r["qid"]].append(r["channel"])
 
+    media = _media_by_event(conn, Path(media_dir), out) if media_dir is not None else {}
+
     by_era: dict[str, list[dict]] = {slug: [] for slug, *_ in ERAS}
     periods = []
     for e in events:
         pe = public_event(e, channels.get(e["qid"], []))
+        pe["media"] = media.get(e["qid"], [])
         by_era[era_of(e["start_year"])].append(pe)
         if e["kind"] == "period" or (e["kind"] == "process" and e.get("end_year") is not None):
             periods.append({k: pe[k] for k in ("id", "title", "kind", "start", "end", "display_date", "tier", "regions", "primary_domain")})

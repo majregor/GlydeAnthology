@@ -6,8 +6,9 @@ in [`prd.md`](prd.md).
 
 ## What's built so far
 
-**Milestones 1 and 2 of 9: the event backbone and wider discovery.** This is a
-command-line data pipeline that:
+**Milestones 1 and 2 of 9, plus the first part of 3: the event backbone, wider
+discovery and images from Wikimedia Commons.** This is a command-line data
+pipeline that:
 
 1. **Discovers events** through four channels: a sweep of Wikidata for
    well-known dated items, one time slice at a time (D1); articles linked from
@@ -28,6 +29,9 @@ command-line data pipeline that:
 7. **Reports coverage** after every run: event counts by era × region and
    era × domain, with thin cells flagged and the PRD's starting targets
    checked.
+8. **Collects images** from Wikimedia Commons with license and attribution,
+   keeps the best few per event and stores them in three web sizes (see
+   [Media](#media)).
 
 Everything is stored in a local SQLite database and keyed by Wikidata ID, so
 re-running never creates duplicates, and your manual edits are never
@@ -37,7 +41,8 @@ overwritten.
 
 | Milestone | What it adds |
 | --- | --- |
-| 3. Media pipeline | Images, artwork and video with licenses and attribution |
+| 3b. More media sources | Library of Congress, museums, Europeana, NASA, Openverse |
+| 3c. Relevance and video | Image-text relevance scoring and short video clips |
 | 4. Captions | Summaries, captions and source links; admin review screen |
 | 5. Timeline app v1 | The web app: scroll, zoom, cards, filters, share links |
 | 6–9 | People layer, balance pass, teaching features, hosting |
@@ -50,7 +55,8 @@ at zero until you run those channels. Gap-filling for thin coverage cells
 ## Requirements
 
 - Python 3.11 or newer
-- No third-party packages for the pipeline itself (standard library only)
+- `Pillow` and `imagehash`, used by the `media` command (declared in
+  `pyproject.toml`)
 - `pytest` to run the tests
 - Internet access to Wikidata and Wikipedia for the real pipeline (the tests run
   offline)
@@ -61,7 +67,7 @@ at zero until you run those channels. Gap-filling for thin coverage cells
 cd anthology
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install pytest
+pip install -e '.[test]'
 ```
 
 If you use direnv, `.envrc` does this automatically. Run `direnv allow` after
@@ -89,8 +95,9 @@ python3 -m anthology vital      #    D3: Vital Articles
 python3 -m anthology seeds      #    D4: curated seed lists
 python3 -m anthology signals    # 3. fetch page views and incoming links from Wikipedia
 python3 -m anthology score      # 4. compute significance, tiers and status
-python3 -m anthology coverage   # 5. show the coverage report
-python3 -m anthology export     # 6. write JSON for the app to ./export/
+python3 -m anthology media      # 5. collect images (slow: many requests and downloads)
+python3 -m anthology coverage   # 6. show the coverage report
+python3 -m anthology export     # 7. write JSON for the app to ./export/
 ```
 
 To try it on a small slice first, for example the 15th century:
@@ -112,13 +119,16 @@ python3 -m anthology sweep --from 1400 --to 1500
 | `signals` | Fetches median monthly page views and incoming-link counts from English Wikipedia. Skips events refreshed recently. | `--force` refresh everything; `--limit N` |
 | `reclassify` | Re-applies the exclusion list, `classes.toml` mappings and the region rules to events already in the database, using each class's "subclass of" chain from Wikidata, so a rule on "city" also covers every kind of city. Fills in a missing region from where Wikidata says the event happened: its country, country of origin, jurisdiction or location. Events placed nowhere (no country and no coordinates), such as religions, sports and most inventions, get the `Global` region. Skips excluded events and events with manual overrides. The hierarchy and country lookups are cached in the database, so a second run makes no network requests. Run `score` afterwards to refresh tiers and statuses. | `--dry-run` reports what would change and writes nothing; `--refresh-countries` looks up again events whose earlier country lookup found nothing |
 | `score` | Combines the signals into a score, ranks events, and assigns tiers and statuses. | |
+| `media` | Collects images from Wikimedia Commons for events not done yet (see [Media](#media)). Each event is saved as it finishes, so a stopped run resumes; failed events are recorded and tried again next time. Exits with code 1 if any event failed. | `--limit N`; `--tiers 1 2 3`; `--redo QID ...` process these events again; `--refresh` process every eligible event again; `--dry-run` report what would be selected without downloading or storing anything |
+| `media-report` | Events with and without media by tier, selected items by type and license, rejections by reason, sensitive counts and failed events. | `--event QID` lists that event's items with their IDs |
+| `media-override` | `ID approve`, `ID reject` or `ID clear`: your decision on one media item. Later runs never overwrite it. | |
 | `export` | Writes `index.json` and `eras/<era>.json`. By default only approved events are exported. | `--out DIR`; `--include-unreviewed` |
 | `report` | Prints what a run found: new, changed, unchanged and rejected events, plus failed slices. | `--run ID` (default: latest) |
 | `backup` | Dumps the whole database, including your edits, to one JSON file. | `[path]` (default: `data/anthology.backup.json`) |
 | `override` | Sets a field by hand. Later runs never overwrite it. | `--clear` removes the override |
 
-Global options go before the command: `--config DIR`, `--db PATH`, and
-`-v` for detailed logging.
+Global options go before the command: `--config DIR`, `--db PATH`,
+`--media-dir DIR`, and `-v` for detailed logging.
 
 **Years are astronomical:** 1 BCE is `0`, 44 BCE is `-43`, and 3.3 million years
 ago is `-3300000`. Use these numbers with `--from`, `--to` and date overrides.
@@ -138,6 +148,54 @@ override: `title`, `kind`, `start_year`, `start_month`, `start_day`,
 `start_precision`, the matching `end_*` fields, `display_date`,
 `primary_domain`, `secondary_domains`, `regions`, `parent_qid`, `tier` and
 `status`.
+
+## Media
+
+```bash
+python3 -m anthology media --dry-run --limit 5   # see what would be chosen
+python3 -m anthology media                       # collect for Tier 1 and 2
+python3 -m anthology media-report
+python3 -m anthology media-report --event Q12544 # item IDs
+python3 -m anthology media-override 42 reject
+```
+
+By default `media` handles Tier 1 and 2 events that are `auto_approved`,
+`approved` or `needs_review`.
+
+- **Candidates**, most trusted first: the Wikidata image (P18), the locator or
+  detail map (P242), the English Wikipedia article's lead image and other
+  images, and files in the Commons category (P373). At most 25 per event.
+  Video and audio are skipped.
+- **Rejected**, with the reason recorded: anything that is not public domain,
+  CC0, CC BY, CC BY-SA or CC BY-NC (so CC BY-NC-SA, any ND license, GFDL only,
+  fair use and unstated licenses are refused); non-image files such as PDF;
+  icons, logos, flags, coats of arms, signatures and tiny files (SVG and GIF
+  count as icons unless they are maps); images under 1200 px, unless the event
+  has nothing larger (then kept and flagged as low resolution); and
+  near-duplicates of a larger image.
+- **Each kept item** is typed as photograph, artwork, map, document or artifact,
+  dated where Commons says when it was made, and labeled when that is well after
+  the event ("painted 1851, 75 years after the event"). Before 3000 BCE,
+  artifacts, archaeological sites and reconstructions are preferred and labeled.
+- **Sensitive** items (war, massacre, disaster and similar events, or files
+  categorized as showing dead bodies, wounds, executions or atrocities) are
+  flagged so the app can blur them.
+- **Selected:** up to 5 per Tier 1 event and 1 for every other event, ranked by
+  source, resolution, a date near the event and variety of type.
+- **Your decisions:** `reject` deletes the item's files at once. An approved
+  item without files is downloaded, and a rejected item's place is filled, on
+  the next `media` run.
+- **Dry run:** it cannot compare pictures it has not downloaded before, so it may
+  list near-duplicates that a real run would drop.
+
+**Storage and disk use.** Files go to `media/<event ID>/` (`media_dir` in
+`settings.toml`) as JPEGs of 320, 800 and 1600 px on the long side, made from
+Commons' resized copies; originals are never downloaded. Git ignores `media/`;
+if you move the folder inside the repository, ignore the new one too. A selected
+item takes roughly 0.5 MB for all three sizes, so 500 Tier 1 events with 5 items
+and 5,000 others with 1 come to about 7,500 items, or roughly 4 GB. This is an
+estimate, not a measurement. At one request per second a full first run takes
+more than a day; it can be stopped and restarted.
 
 ## How events are scored and reviewed
 
@@ -163,7 +221,8 @@ change any code.
 
 | File | What it controls |
 | --- | --- |
-| `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes, and coverage thresholds and targets |
+| `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes, coverage thresholds and targets, and under `[media]` which tiers and statuses get media, the candidate cap and batch size, minimum resolution, items kept per event, stored sizes and JPEG quality, duplicate and later-depiction thresholds and ranking weights |
+| `media.toml` | Keyword lists for media: decorative files, type detection, prehistoric artifacts, sites and reconstructions, and sensitive events and file categories |
 | `discovery.toml` | D2 timeline pages and the century and year ranges, D3 Vital Articles pages, and title patterns to skip (dates, other lists) |
 | `seeds.toml` | D4 curated lists: article titles, Wikidata IDs or reference pages whose links are candidates |
 | `exclusions.toml` | What the sweep and `reclassify` drop. `[[class]]` entries exclude a Wikidata class and its subclasses (places, organizations, year pages, sports leagues). `[[keep]]` entries protect an event: if any of its classes descends from a keep class (occurrence, creative work, historical country, religion, built structure and so on), it stays even if another class is excluded. A `[[class]]` with `always = true` is excluded even when a keep class applies. Title patterns drop items by name |
@@ -184,9 +243,10 @@ in the run report.
 
 | Path | Contents |
 | --- | --- |
-| `data/anthology.db` | The SQLite database: events, where each was found, manual overrides, runs and slices, and the review queue |
+| `data/anthology.db` | The SQLite database: events, where each was found, manual overrides, runs and slices, the review queue, and media items, your media decisions and per-event media progress |
 | `data/reports/run-<id>.json` | One report per discovery run, including titles sent to the review queue |
 | `data/reports/coverage.json`, `coverage.md` | The latest coverage report |
+| `media/<event ID>/` | Downloaded images in three sizes |
 | `export/index.json` | Eras with event counts, long-running periods, and totals by tier, domain and region |
 | `export/eras/<era>.json` | The events in each era |
 
@@ -196,8 +256,15 @@ description, kind, start and end dates with precision, display date, domains,
 regions, coordinates, parent event, tier, status, score and links to Wikipedia
 and Wikidata.
 
-`data/` and `export/` are ignored by git. Use `backup` to keep a copy of your
-edits.
+Each event also has a `media` list (empty when it has none) of selected and
+approved items: `type`, `files` (`thumbnail`, `medium` and `full` paths relative
+to the export folder), `width` and `height` of the original, `date_made`,
+`depiction_label`, `license`, `license_url`, `author`, `attribution`,
+`source_url` and `sensitive`. The export does not copy the images, so publish the
+media folder along with it.
+
+`data/`, `export/` and `media/` are ignored by git. Use `backup` to keep a copy of your
+edits. It does not include the image files.
 
 ## Project layout
 
@@ -213,6 +280,7 @@ anthology/
   db.py           SQLite schema, upserts that respect overrides, run tracking
   dates.py        BCE and deep-time dates, precision, display text, eras
   exclusions.py   loads the exclusion list
+  media/          image collection: commons.py (source), rules.py, pipeline.py
   hierarchy.py    cached Wikidata class hierarchy and country lookups
   reclassify.py   re-applies exclusions, classes and regions to stored events
   export.py       per-era JSON export and full backup
@@ -230,10 +298,11 @@ python3 -m pytest -q
 ```
 
 The tests run offline against a fake Wikidata service in
-`tests/fake_wikidata.py` and a fake Wikipedia in `tests/fake_wikipedia.py`.
+`tests/fake_wikidata.py`, a fake Wikipedia in `tests/fake_wikipedia.py` and a
+fake Commons in `tests/fake_commons.py`.
 They cover dates, the exclusion list, storage and overrides, scoring and tiers,
 the sweep's retry, split and resume behaviour, the D2–D4 channels and review
-queue, the coverage report, and the export and command line.
+queue, the coverage report, media collection, and the export and command line.
 
 ## Building the next milestones
 

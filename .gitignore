@@ -2,6 +2,7 @@
 /.envrc
 /data/
 /export/
+/media/
 __pycache__/
 /.venv/
 /.pytest_cache/

@@ -84,7 +84,13 @@ class HttpClient:
         headers = {"User-Agent": self.user_agent, "Accept": accept}
         if data is not None:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
+        return self._send(url, data, headers, json.loads)
 
+    def request_bytes(self, url: str) -> bytes:
+        """GET a file, with the same rate limit and retries as JSON requests."""
+        return self._send(url, None, {"User-Agent": self.user_agent}, bytes)
+
+    def _send(self, url: str, data: Optional[bytes], headers: dict, decode: Callable[[bytes], Any]) -> Any:
         last_error: Optional[HttpError] = None
         for attempt in range(self.max_retries + 1):
             if attempt:
@@ -112,7 +118,7 @@ class HttpClient:
             if status >= 400:
                 raise HttpError(f"HTTP {status} for {url[:200]}: {body[:300]!r}", status)
             try:
-                return json.loads(body)
+                return decode(body)
             except json.JSONDecodeError as exc:
                 # WDQS reports query timeouts as a truncated 200 body.
                 last_error = HttpError(f"invalid JSON response: {exc}")
