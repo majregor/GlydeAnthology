@@ -102,33 +102,29 @@ declare them in pyproject.toml under dependencies. Document the new
 command, config options and storage folder in README.md, including a rough
 disk estimate.
 
-## Rules
+## Rules and acceptance
 
-- Do not read, run commands against, or modify data/ or export/, or the new
-  media folder. They hold the owner's real pipeline data. Use a temporary
-  database (--db) and a temporary media folder for any manual checks.
-- Keep the export JSON format backward compatible: new fields may be added,
-  but existing fields must not be renamed or removed.
-- Tests must run offline: fake the Wikidata, Wikipedia and Commons API
-  responses, and generate the small test images with Pillow.
+Do not read, run commands against, or modify data/ or export/, or the new
+media folder: they hold the owner's real pipeline data. Use a temporary
+database (--db) and a temporary media folder for any manual checks. Keep the
+export JSON format backward compatible: new fields may be added, but existing
+fields must not be renamed or removed. Tests must run offline, with fake
+Wikidata, Wikipedia and Commons API responses and small test images
+generated with Pillow.
 
-## Acceptance
-
-- For a fake event with a P18 image, a map (P242), article images and a
-  Commons category, the right candidates are fetched, and the best ones are
-  selected and stored in three sizes with full license and attribution text.
-- A file with no clear or an unaccepted license (for example "fair use" or
-  GFDL only) is rejected with that reason; a 900 px image is rejected when a
-  larger one exists, and kept with a low-resolution flag when it is the only
-  one.
-- Two near-identical images at different sizes keep only the larger one.
-- A painting dated 1851 for an event in 1776 gets the label "painted 1851,
-  75 years after the event"; a P242 map is classified as a map; a war event's
-  media is flagged sensitive.
-- Running `media` twice adds no duplicate media and downloads nothing the
-  second time; an owner's reject or approve survives a refresh.
-- One event whose API call fails is recorded and the run carries on.
-- The dry run downloads no files.
-- The export includes the selected media with attribution and the existing
-  export tests still pass; the coverage report measures the media target.
-- All existing tests still pass.
+The work is done when the tests show all of the following. For a fake event
+with a P18 image, a map (P242), article images and a Commons category, the
+right candidates are fetched, and the best ones are selected and stored in
+three sizes with full license and attribution text. A file with no clear
+license, or one that is not accepted (such as "fair use" or GFDL only), is
+rejected with that reason; a 900 px image is rejected when a larger one
+exists, and kept with a low-resolution flag when it is the only one. Of two
+near-identical images at different sizes, only the larger is kept. A
+painting dated 1851 for an event in 1776 is labeled "painted 1851, 75 years
+after the event", a P242 map is classified as a map, and a war event's media
+is flagged as sensitive. Running `media` twice adds no duplicate media and
+downloads nothing the second time, and an owner's reject or approve survives
+a refresh. An event whose API call fails is recorded and the run carries on.
+The dry run downloads no files. The export includes the selected media with
+attribution, the coverage report measures the media target, and all
+existing tests, including the export tests, still pass.
