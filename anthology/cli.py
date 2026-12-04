@@ -106,6 +106,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     p = sub.add_parser("reclassify", help="re-apply exclusions, class mappings and regions to stored events")
     p.add_argument("--dry-run", action="store_true", help="report what would change and write nothing")
+    p.add_argument("--refresh-countries", action="store_true",
+                   help="look up countries again for events without a region whose earlier lookup found none")
 
     sub.add_parser("score", help="compute significance, tiers and status")
 
@@ -180,7 +182,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "reclassify":
         exclusions = ExclusionList.load(settings.config_dir / "exclusions.toml")
         r = reclassify.reclassify(conn, make_client(settings), settings, exclusions,
-                                  dry_run=args.dry_run, progress=print)
+                                  dry_run=args.dry_run, refresh_countries=args.refresh_countries,
+                                  progress=print)
         print(f"{'would change' if r.dry_run else 'changed'} {r.changed} of {r.events} events: "
               f"{r.excluded} newly excluded, {r.unexcluded} no longer excluded, "
               f"{r.kind_changed} kinds, {r.domain_changed} domains, {r.region_changed} regions; "

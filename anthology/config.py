@@ -93,6 +93,9 @@ class Settings:
     classes: dict[str, ClassInfo]
     config_dir: Path
     coverage: CoverageSettings = field(default_factory=CoverageSettings)
+    # Region for events with no country, continent or coordinates anywhere on
+    # Wikidata (religions, inventions, sports, the Internet). "" turns it off.
+    global_region: str = "Global"
 
 
 def expand_slices(blocks: list[dict]) -> list[tuple[int, int]]:
@@ -157,6 +160,7 @@ def load_settings(config_dir: Path | str | None = None) -> Settings:
         regions=dict(classes_raw.get("regions", {})),
         country_regions=dict(classes_raw.get("country_regions", {})),
         classes=classes,
+        global_region=str(classes_raw.get("global_region", "Global")),
         config_dir=cdir,
         coverage=coverage,
     )

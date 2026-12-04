@@ -24,9 +24,21 @@ def parents_query(qids: list[str]) -> str:
 
 
 def countries_query(qids: list[str]) -> str:
+    """Where an item happened or comes from.
+
+    Country (P17), country of origin (P495), applies to jurisdiction (P1001)
+    and the country of its location (P276). Continents found directly (P30,
+    or the location's P30) come back as "countries" too; regions_for maps
+    them straight to a region.
+    """
     return f"""SELECT ?item ?country WHERE {{
   VALUES ?item {{ {_values(qids)} }}
-  ?item wdt:P17 ?country .
+  {{ ?item wdt:P17 ?country . }}
+  UNION {{ ?item wdt:P495 ?country . }}
+  UNION {{ ?item wdt:P1001 ?country . }}
+  UNION {{ ?item wdt:P276/wdt:P17 ?country . }}
+  UNION {{ ?item wdt:P30 ?country . }}
+  UNION {{ ?item wdt:P276/wdt:P30 ?country . }}
 }}"""
 
 

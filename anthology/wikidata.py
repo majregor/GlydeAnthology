@@ -268,6 +268,7 @@ def regions_for(continents: Iterable[str], countries: Iterable[str], settings: S
         add(settings.regions.get(c))
     if not regions:
         for country in countries:
+            add(settings.regions.get(country))  # a continent found directly
             add(settings.country_regions.get(country))
             for c in (country_continents or {}).get(country, []):
                 add(settings.regions.get(c))

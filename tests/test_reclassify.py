@@ -198,3 +198,46 @@ def test_always_entries_load_separately(tmp_path):
     excl = ExclusionList.load(path)
     assert excl.classes == {"Q43229": "organization"}
     assert excl.always == {"Q577": "year"}
+
+
+def test_global_region_when_wikidata_places_it_nowhere(conn, settings, exclusions):
+    add(conn, "Q60", "Some religion", classes=["Q178561"], lat=None, lon=None)             # no country, no coordinates
+    add(conn, "Q61", "Some ruin", classes=["Q178561"], lat=10.0, lon=20.0)  # coordinates: a place
+    fk = FakeWikidata([item("Q60", "Some religion"), item("Q61", "Some ruin")], parents=PARENTS)
+    reclassify(conn, fk, settings, exclusions)
+    assert event(conn, "Q60")["regions"] == ["Global"]
+    assert event(conn, "Q61")["regions"] == []
+
+
+def test_global_region_can_be_turned_off(conn, settings, exclusions):
+    settings.global_region = ""
+    add(conn, "Q62", "Some religion", classes=["Q178561"], lat=None, lon=None)
+    reclassify(conn, FakeWikidata([item("Q62", "Some religion")], parents=PARENTS), settings, exclusions)
+    assert event(conn, "Q62")["regions"] == []
+
+
+def test_refresh_countries_places_a_global_event(conn, settings, exclusions):
+    add(conn, "Q63", "Britpop", classes=["Q178561"], lat=None, lon=None)
+    reclassify(conn, FakeWikidata([item("Q63", "Britpop")], parents=PARENTS), settings, exclusions)
+    assert event(conn, "Q63")["regions"] == ["Global"]
+    # A later lookup (for example through country of origin) finds a country.
+    fk = FakeWikidata([item("Q63", "Britpop", countries=["Q145"])], parents=PARENTS)
+    reclassify(conn, fk, settings, exclusions)  # without the flag, nothing is asked again
+    assert event(conn, "Q63")["regions"] == ["Global"]
+    reclassify(conn, fk, settings, exclusions, refresh_countries=True)
+    assert event(conn, "Q63")["regions"] == ["Europe"]
+
+
+def test_continent_found_directly_maps_to_region(conn, settings, exclusions):
+    # The lookup returns a continent (P30, or the location's P30) as a "country".
+    add(conn, "Q64", "Balkan Wars", classes=["Q178561"], lat=None, lon=None)
+    fk = FakeWikidata([item("Q64", "Balkan Wars", countries=["Q46"])], parents=PARENTS)
+    reclassify(conn, fk, settings, exclusions)
+    assert event(conn, "Q64")["regions"] == ["Europe"]
+
+
+def test_country_query_asks_origin_jurisdiction_and_location():
+    from anthology.hierarchy import countries_query
+    q = countries_query(["Q1"])
+    for prop in ("wdt:P17", "wdt:P495", "wdt:P1001", "wdt:P276/wdt:P17", "wdt:P30", "wdt:P276/wdt:P30"):
+        assert prop in q

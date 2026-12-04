@@ -91,3 +91,14 @@ def test_coverage_settings_load(settings):
     c = settings.coverage
     assert (c.thin_cell_min, c.min_region_share_tier12, c.min_early_share_tier1, c.min_domain_tier1) == (5, 0.08, 0.30, 15)
     assert c.uninhabited_regions == ["Antarctica"]
+
+
+def test_global_region_has_its_own_column_and_is_not_a_continent(conn, settings):
+    seed(conn)
+    add(conn, "Q7", 1990, ["Global"], "communication", 2)
+    r = coverage.coverage_report(conn, settings)
+    assert "Global" in r["regions"]
+    assert r["era_region"]["contemporary"]["Global"] == 1
+    assert r["era_region"]["contemporary"]["Unknown"] == 0
+    assert not any(t["id"] == "region_share:Global" for t in r["targets"])
+    assert "Global" in coverage.render_markdown(r, settings)

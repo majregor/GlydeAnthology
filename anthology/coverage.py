@@ -31,6 +31,8 @@ def _regions(settings: Settings) -> list[str]:
     for name in settings.regions.values():
         if name not in out:
             out.append(name)
+    if settings.global_region and settings.global_region not in out:
+        out.append(settings.global_region)  # its own column; not a continent
     return out
 
 
@@ -62,7 +64,7 @@ def coverage_report(conn: sqlite3.Connection, settings: Settings) -> dict[str, A
     events = _active(conn)
     regions = _regions(settings)
     domains = list(settings.domains)
-    inhabited = [r for r in regions if r not in cfg.uninhabited_regions]
+    inhabited = [r for r in regions if r not in cfg.uninhabited_regions and r != settings.global_region]
 
     by_region = _grid(events, regions, UNKNOWN_REGION, lambda e: e["regions"] or [UNKNOWN_REGION])
     by_domain = _grid(events, domains, UNASSIGNED_DOMAIN, lambda e: [e["primary_domain"] or UNASSIGNED_DOMAIN])
@@ -151,7 +153,7 @@ def render_markdown(report: dict[str, Any], settings: Settings) -> str:
     cfg = settings.coverage
     regions = report["regions"]
     domains = report["domains"]
-    inhabited = [r for r in regions if r not in cfg.uninhabited_regions]
+    inhabited = [r for r in regions if r not in cfg.uninhabited_regions and r != settings.global_region]
     t = report["totals"]
     out = [
         "# Coverage report",

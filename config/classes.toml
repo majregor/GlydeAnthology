@@ -6,6 +6,11 @@
 # domain assigned in review. Hand corrections are stored as overrides and are
 # never overwritten by later runs.
 
+# Region for events that Wikidata places nowhere: no country, country of
+# origin, jurisdiction, location or coordinates (religions, sports, the
+# Internet, most inventions). Set to "" to leave such events without a region.
+global_region = "Global"
+
 [domains]
 prehistory = "Human origins and prehistory"
 politics = "Politics and government"

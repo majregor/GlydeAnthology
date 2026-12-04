@@ -45,6 +45,7 @@ def reclassify(
     exclusions: ExclusionList,
     *,
     dry_run: bool = False,
+    refresh_countries: bool = False,
     progress: Callable[[str], None] = lambda msg: log.info(msg),
 ) -> ReclassifyResult:
     result = ReclassifyResult(dry_run=dry_run)
@@ -63,17 +64,34 @@ def reclassify(
     progress(f"fetching the class hierarchy for {len(used)} classes")
     hierarchy.ensure(client, used)
 
-    # Countries: only needed for events that have no region yet.
-    need_region = [r for r in rows if not json.loads(r["regions"] or "[]")]
-    unknown = [r["qid"] for r in need_region if r["countries"] is None]
+    # Countries: only needed for events that have no region yet, or only the
+    # global region (a later lookup may still place them). With
+    # refresh_countries, events whose earlier lookup found nothing are asked
+    # again, for example after the lookup learned new properties.
+    glob = settings.global_region
+
+    def no_region(r) -> bool:
+        regs = json.loads(r["regions"] or "[]")
+        return not regs or bool(glob and regs == [glob])
+
+    # Excluded events are skipped: no point looking up where noise happened.
+    need_region = [r for r in rows if no_region(r) and not r["excluded_reason"]]
+    unknown = [
+        r["qid"] for r in need_region
+        if r["countries"] is None or (refresh_countries and json.loads(r["countries"]) == [])
+    ]
     if unknown:
         progress(f"looking up countries for {len(unknown)} events")
         lookup.ensure_event_countries(client, unknown)
     countries_of: dict[str, list[str]] = {}
     for r in need_region:
-        countries_of[r["qid"]] = (
-            json.loads(r["countries"]) if r["countries"] is not None else lookup.event_countries.get(r["qid"], [])
-        )
+        q = r["qid"]
+        if q in lookup.event_countries:
+            countries_of[q] = lookup.event_countries[q]
+        elif r["countries"] is not None:
+            countries_of[q] = json.loads(r["countries"])
+        else:
+            countries_of[q] = []
     lookup.ensure_continents(client, {c for cs in countries_of.values() for c in cs})
 
     ancestors = hierarchy.ancestors
@@ -114,7 +132,11 @@ def reclassify(
 
         if qid in countries_of:
             regions = regions_for([], countries_of[qid], settings, lookup.continents)
-            if regions:
+            # Nothing on Wikidata says where it happened: no country, origin,
+            # jurisdiction, location or coordinates. Treat it as global.
+            if not regions and glob and not countries_of[qid] and r["lat"] is None:
+                regions = [glob]
+            if regions and regions != json.loads(r["regions"] or "[]"):
                 updates["regions"] = json.dumps(regions)
                 result.region_changed += 1
 
