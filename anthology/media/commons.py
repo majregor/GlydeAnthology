@@ -9,6 +9,7 @@ Commons imageinfo API with extmetadata.
 from __future__ import annotations
 
 import html
+import json
 import logging
 import re
 from typing import Iterable, Optional
@@ -23,6 +24,9 @@ log = logging.getLogger(__name__)
 
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 TITLES_PER_QUERY = 50
+# A query that is still continuing after this many requests is given up on, so
+# one event can never stall the run.
+MAX_CONTINUE_ROUNDS = 100
 
 VIDEO_AUDIO_EXTENSIONS = (
     ".ogv", ".webm", ".ogg", ".oga", ".opus", ".mp3", ".mp4", ".m4a", ".mpg", ".mpeg",
@@ -73,7 +77,8 @@ def _query(client, url: str, params: dict) -> tuple[list[dict], dict[str, str]]:
     pages: dict[str, dict] = {}
     renamed: dict[str, str] = {}
     more: dict = {}
-    while True:
+    seen: set[str] = set()
+    for _round in range(MAX_CONTINUE_ROUNDS):
         data = client.request_json(url, form={**base, **more})
         err = data.get("error")
         if err:
@@ -92,6 +97,13 @@ def _query(client, url: str, params: dict) -> tuple[list[dict], dict[str, str]]:
         if "continue" not in data:
             return list(pages.values()), renamed
         more = data["continue"]
+        token = json.dumps(more, sort_keys=True)
+        if token in seen:
+            # The API answered with a continuation it already gave: following
+            # it would ask the same question forever.
+            raise HttpError(f"MediaWiki continuation repeated itself: {token[:200]}")
+        seen.add(token)
+    raise HttpError(f"MediaWiki continuation did not finish after {MAX_CONTINUE_ROUNDS} requests")
 
 
 def _final(title: str, renamed: dict[str, str]) -> str:

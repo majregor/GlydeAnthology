@@ -445,3 +445,37 @@ def test_audio_files_are_skipped(conn, settings, rules, media_dir):
     )
     run(conn, fake, settings, rules, media_dir)
     assert items(conn) == {}
+
+
+class _LoopingApi:
+    """A MediaWiki API that keeps answering 'continue', as Commons sometimes does."""
+
+    def __init__(self, repeat: bool):
+        self.repeat = repeat
+        self.calls = 0
+
+    def request_json(self, url, *, params=None, form=None, accept=None):
+        self.calls += 1
+        token = "same" if self.repeat else f"next-{self.calls}"
+        return {"continue": {"iicontinue": token, "continue": "||"},
+                "query": {"pages": [{"title": "File:A.jpg", "imageinfo": [{"thumburl": "u"}]}]}}
+
+
+def test_query_stops_when_continuation_repeats():
+    import pytest
+    from anthology.httpclient import HttpError
+    from anthology.media.commons import _query
+    api = _LoopingApi(repeat=True)
+    with pytest.raises(HttpError, match="repeated itself"):
+        _query(api, "https://commons.example/api", {"prop": "imageinfo", "titles": "File:A.jpg"})
+    assert api.calls == 2
+
+
+def test_query_stops_after_too_many_continuations():
+    import pytest
+    from anthology.httpclient import HttpError
+    from anthology.media import commons
+    api = _LoopingApi(repeat=False)
+    with pytest.raises(HttpError, match="did not finish"):
+        commons._query(api, "https://commons.example/api", {"prop": "imageinfo", "titles": "File:A.jpg"})
+    assert api.calls == commons.MAX_CONTINUE_ROUNDS
