@@ -167,12 +167,15 @@ By default `media` handles Tier 1 and 2 events that are `auto_approved`,
   images, and files in the Commons category (P373). At most 25 per event.
   Video and audio are skipped.
 - **Rejected**, with the reason recorded: anything that is not public domain,
-  CC0, CC BY, CC BY-SA or CC BY-NC (so CC BY-NC-SA, any ND license, GFDL only,
+  CC0, CC BY, CC BY-SA, CC BY-NC or CC BY-NC-SA (so any ND license, GFDL only,
   fair use and unstated licenses are refused); non-image files such as PDF;
   icons, logos, flags, coats of arms, signatures and tiny files (SVG and GIF
-  count as icons unless they are maps); images under 1200 px, unless the event
-  has nothing larger (then kept and flagged as low resolution); and
-  near-duplicates of a larger image.
+  count as icons unless they are maps or the event's own main image, from
+  Wikidata P18 or the article's lead image); images under 1200 px, unless the
+  event has nothing larger (then kept and flagged as low resolution); and
+  near-duplicates of a larger image. SVGs are drawings that Commons renders at
+  any size, so they are never too small, and a non-map SVG is typed as a
+  document.
 - **Each kept item** is typed as photograph, artwork, map, document or artifact,
   dated where Commons says when it was made, and labeled when that is well after
   the event ("painted 1851, 75 years after the event"). Before 3000 BCE,

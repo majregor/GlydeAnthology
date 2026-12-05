@@ -350,6 +350,7 @@ def test_cli_media_report_and_override(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("name", [
+    "CC BY-NC-SA 3.0", "CC BY-NC-SA", "PD Russia",
     "Public domain", "CC0", "CC BY 2.0", "CC BY-SA 3.0 de", "CC BY-NC 4.0", "CC BY 2.5", "CC-BY-SA-3.0",
     "CC BY-SA 3.0 igo",
 ])
@@ -358,7 +359,7 @@ def test_accepted_licenses(name):
 
 
 @pytest.mark.parametrize("name", [
-    "", "Fair use", "GFDL", "CC BY-ND 2.0", "CC BY-NC-SA 3.0", "CC BY-NC-ND 4.0", "CC BY-NC-SA", "Attribution",
+    "", "Fair use", "GFDL", "CC BY-ND 2.0", "CC BY-NC-ND 4.0", "Attribution",
     "No restrictions", "Copyrighted",
 ])
 def test_refused_licenses(name):
@@ -479,3 +480,37 @@ def test_query_stops_after_too_many_continuations():
     with pytest.raises(HttpError, match="did not finish"):
         commons._query(api, "https://commons.example/api", {"prop": "imageinfo", "titles": "File:A.jpg"})
     assert api.calls == commons.MAX_CONTINUE_ROUNDS
+
+
+def _svg(origin, file="File:Thing.svg", width=512, height=400, **kw):
+    return Candidate(file=file, origin=origin, trust=0, mime="image/svg+xml",
+                     width=width, height=height, license="CC BY-SA 4.0", **kw)
+
+
+def test_svg_counts_as_full_resolution():
+    assert pipeline._long_side({"mime": "image/svg+xml", "width": 456, "height": 300}) >= 1600
+    assert pipeline._long_side({"mime": "image/jpeg", "width": 456, "height": 300}) == 456
+
+
+def test_svg_main_image_is_kept_as_a_document_but_article_svgs_are_not(rules):
+    lead = _svg("lead", file="File:Colour 18-col PT with labels.svg")
+    assert rules.decorative_reason(lead, rules.classify(lead, None)) is None
+    assert rules.classify(lead, None) == "document"
+    assert rules.decorative_reason(_svg("p18"), "document") is None
+    chart = _svg("article", file="File:Chatgpt usage chart.svg")
+    assert rules.decorative_reason(chart, rules.classify(chart, None)).startswith("decorative: file type")
+
+
+def test_svg_map_from_an_article_is_kept(rules):
+    m = _svg("article", file="File:Europe map 1648.svg", categories=["Maps of Europe"])
+    assert rules.classify(m, None) == "map"
+    assert rules.decorative_reason(m, "map") is None
+
+
+def test_more_licenses_accepted():
+    lp = media_rules.license_problem
+    assert lp("CC BY-NC-SA 4.0") is None
+    assert lp("CC BY-NC-SA 2.0 de") is None
+    assert lp("PD Russia") is None
+    assert lp("CC BY-NC-ND 2.0") is not None
+    assert lp("CC BY-ND 4.0") is not None

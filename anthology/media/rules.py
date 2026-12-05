@@ -18,12 +18,16 @@ STILL_IMAGE_MIME = ("image/jpeg", "image/png", "image/tiff", "image/gif", "image
 FIRST_PHOTOGRAPH_YEAR = 1826
 
 
+# Where a candidate counts as the event's own main image.
+MAIN_IMAGE_ORIGINS = ("p18", "lead")
+
 # --- license (MC-2) ---------------------------------------------------------
 
 def license_problem(name: str, non_free: bool = False) -> Optional[str]:
     """Why a license is not accepted, or None.
 
-    Accepted: public domain, CC0, and CC BY, BY-SA and BY-NC of any version.
+    Accepted: public domain, CC0, and CC BY, BY-SA, BY-NC and BY-NC-SA of any
+    version. No-derivatives (ND) licenses are not accepted.
     """
     text = " ".join((name or "").split())
     if non_free:
@@ -31,12 +35,12 @@ def license_problem(name: str, non_free: bool = False) -> Optional[str]:
     if not text:
         return "license unclear: none stated"
     low = text.lower()
-    if low in ("public domain", "pd", "public domain mark", "public domain mark 1.0") or low.startswith("pd-"):
+    if low in ("public domain", "pd", "public domain mark", "public domain mark 1.0") or low.startswith(("pd-", "pd ")):
         return None
     if re.fullmatch(r"cc[ -]?(0|zero)( 1\.0)?( universal)?", low):
         return None
     cc = re.fullmatch(
-        r"cc[ -]by(?:[ -](?:sa|nc))?"
+        r"cc[ -]by(?:[ -](?:sa|nc|nc[ -]sa))?"
         r"(?:[ -]\d(?:\.\d)?(?:, ?\d(?:\.\d)?)*"          # version(s)
         r"(?:[ -](?!(?:sa|nc|nd)\b)[a-z]+)*)?",           # then a country port
         low,
@@ -145,7 +149,9 @@ class MediaRules:
             return "decorative: file name"
         if _matches(self.decorative_categories, c.categories):
             return "decorative: category"
-        if c.mime in self.decorative_mime and media_type != "map":
+        # SVGs are mostly icons, charts and flags, but keep maps, and the
+        # event's own main image (Wikidata P18 or the article's lead image).
+        if c.mime in self.decorative_mime and media_type != "map" and c.origin not in MAIN_IMAGE_ORIGINS:
             return f"decorative: file type {c.mime}"
         return None
 
@@ -159,6 +165,8 @@ class MediaRules:
                     return media_type
         if made is not None and made.year < FIRST_PHOTOGRAPH_YEAR:
             return "artwork"
+        if c.mime == "image/svg+xml":
+            return "document"  # a drawing (diagram, chart, emblem), never a photograph
         return "photograph"
 
     def prehistory_kind(self, c: Candidate, media_type: str) -> Optional[str]:

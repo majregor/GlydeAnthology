@@ -51,7 +51,15 @@ class MediaResult:
     plans: list[EventPlan] = field(default_factory=list)
 
 
+SVG_MIME = "image/svg+xml"
+# An SVG is a drawing that Commons renders at any size, so its stated width and
+# height say nothing about quality. Treat it as large enough for every size.
+SVG_LONG_SIDE = 10_000
+
+
 def _long_side(item: dict) -> int:
+    if item.get("mime") == SVG_MIME:
+        return SVG_LONG_SIDE
     return max(item.get("width") or 0, item.get("height") or 0)
 
 
