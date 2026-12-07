@@ -514,3 +514,42 @@ def test_more_licenses_accepted():
     assert lp("PD Russia") is None
     assert lp("CC BY-NC-ND 2.0") is not None
     assert lp("CC BY-ND 4.0") is not None
+
+
+class _BatchLoopingCommons:
+    """Commons that loops on batches of resized URLs but answers single files."""
+
+    def __init__(self, broken=()):
+        self.broken = set(broken)
+        self.calls = []
+
+    def request_json(self, url, *, params=None, form=None, accept=None):
+        titles = form["titles"].split("|")
+        self.calls.append(titles)
+        if len(titles) > 1 or titles[0] in self.broken:
+            return {"continue": {"iistart": "2012-03-15T20:28:42Z", "continue": "||"}, "query": {"pages": []}}
+        t = titles[0]
+        return {"query": {"pages": [{"title": t, "imageinfo": [
+            {"thumburl": f"https://thumb.example/{t}/800px", "url": f"https://orig.example/{t}"}]}]}}
+
+
+def test_resized_urls_fall_back_to_one_file_at_a_time():
+    from anthology.media.commons import CommonsSource
+    api = _BatchLoopingCommons(broken={"File:C.jpg"})
+    src = CommonsSource(api)
+    files = [(f"File:{n}.jpg", 4000, f"https://orig.example/File:{n}.jpg") for n in "ABC"]
+    urls = src.thumbnail_urls(files, 800)
+    assert urls == {"File:A.jpg": "https://thumb.example/File:A.jpg/800px",
+                    "File:B.jpg": "https://thumb.example/File:B.jpg/800px"}  # C is left out, not fatal
+    assert [len(c) for c in api.calls][0] == 3 and all(len(c) == 1 for c in api.calls[2:])
+
+
+def test_png_with_large_embedded_text_opens():
+    import io, zlib
+    from PIL import PngImagePlugin
+    info = PngImagePlugin.PngInfo()
+    info.add_text("Comment", "x" * (2 * 1024 * 1024), zip=True)  # 2 MB once decompressed
+    buf = io.BytesIO()
+    Image.new("RGBA", (20, 10), (255, 0, 0, 128)).save(buf, "PNG", pnginfo=info)
+    img = pipeline._open_rgb(buf.getvalue())
+    assert img.mode == "RGB" and img.size == (20, 10)

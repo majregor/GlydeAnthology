@@ -281,11 +281,7 @@ class CommonsSource:
             retry: dict[str, int] = {}
             for box in sorted(set(boxes.values())):
                 for chunk in _chunks([t for t, b in boxes.items() if b == box]):
-                    pages, renamed = _query(self.client, COMMONS_API, {
-                        "prop": "imageinfo", "iiprop": "url",
-                        "iiurlwidth": box, "iiurlheight": box,
-                        "titles": "|".join(chunk),
-                    })
+                    pages, renamed = self._thumbnail_info(chunk, box)
                     by_title = {p["title"]: p for p in pages}
                     for title in chunk:
                         info = (by_title.get(_final(title, renamed), {}).get("imageinfo") or [{}])[0]
@@ -297,6 +293,39 @@ class CommonsSource:
                             retry[title] = box * 3 // 4
             boxes = retry
         return out
+
+    def _thumbnail_info(self, chunk: list[str], box: int) -> tuple[list[dict], dict[str, str]]:
+        """imageinfo with resized URLs for a batch of files.
+
+        Commons limits how many resized copies it prepares per request, and for
+        some batches it then answers "continue" without making progress. When a
+        batch fails like that, ask for its files one at a time; a file that
+        still fails is left out, and the next best image takes its place.
+        """
+        def ask(titles: list[str]) -> tuple[list[dict], dict[str, str]]:
+            return _query(self.client, COMMONS_API, {
+                "prop": "imageinfo", "iiprop": "url",
+                "iiurlwidth": box, "iiurlheight": box,
+                "titles": "|".join(titles),
+            })
+
+        try:
+            return ask(chunk)
+        except HttpError as exc:
+            if len(chunk) == 1:
+                raise
+            log.info("resized URLs for %d files failed (%s); asking one at a time", len(chunk), exc)
+        pages: list[dict] = []
+        renamed: dict[str, str] = {}
+        for title in chunk:
+            try:
+                p, r = ask([title])
+            except HttpError as exc:
+                log.warning("no resized copy of %s: %s", title, exc)
+                continue
+            pages.extend(p)
+            renamed.update(r)
+        return pages, renamed
 
     def download(self, url: str) -> bytes:
         return self.client.request_bytes(url)

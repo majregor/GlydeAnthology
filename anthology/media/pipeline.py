@@ -18,7 +18,11 @@ from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 import imagehash
-from PIL import Image
+from PIL import Image, PngImagePlugin
+
+# Some large PNG maps on Commons carry more embedded text than Pillow's default
+# safety limit (1 MB per text chunk) allows, which made them fail to open.
+PngImagePlugin.MAX_TEXT_CHUNK = 64 * 1024 * 1024
 
 from .. import db
 from ..config import MediaSettings
