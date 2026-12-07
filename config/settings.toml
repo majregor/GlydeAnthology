@@ -117,3 +117,21 @@ weight_resolution = 0.3
 weight_near_date = 0.3
 weight_relevance = 1.0           # unused until image-text scoring (Milestone 3c)
 variety_penalty = 0.35
+
+[captions]
+# Drafting uses the Claude API. The key is read only from the ANTHROPIC_API_KEY
+# environment variable; never put it in this file.
+model = "claude-haiku-4-5"       # fast and inexpensive
+max_tokens = 1024                # most output tokens per call
+min_interval_seconds = 1.0       # pause between Claude API requests
+max_source_chars = 12000         # Wikipedia text sent per event, from the top
+# Events the `captions` command drafts: these tiers (`--tiers` overrides) and statuses.
+tiers = [1, 2]
+statuses = ["auto_approved", "approved", "needs_review"]
+# "Described at URL" (P973) pages become learn-more links only from museum,
+# archive, library, university and government addresses and the sites below
+# (a site includes its subdomains).
+museum_sites = ["si.edu", "metmuseum.org", "britishmuseum.org", "louvre.fr", "vam.ac.uk", "rmg.co.uk"]
+archive_sites = ["loc.gov", "bl.uk", "bnf.fr", "europeana.eu"]
+encyclopedia_sites = ["britannica.com", "plato.stanford.edu"]
+primary_source_sites = ["unesco.org", "avalon.law.yale.edu", "nasa.gov"]

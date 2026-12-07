@@ -304,7 +304,7 @@ def test_export_report_and_coverage_use_the_selected_media(conn, settings, rules
     assert len(event["media"]) == 5
     first = event["media"][0]
     assert set(first) == {"type", "files", "width", "height", "date_made", "depiction_label", "license",
-                          "license_url", "author", "attribution", "source_url", "sensitive"}
+                          "license_url", "author", "attribution", "source_url", "sensitive", "caption"}
     assert first["attribution"].startswith('"Signing" by John Trumbull')
     assert first["date_made"] == {"year": 1851, "month": None, "day": None, "precision": 9}
     for path in first["files"].values():

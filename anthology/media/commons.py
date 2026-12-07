@@ -124,6 +124,26 @@ def _chunks(items: list, size: int = TITLES_PER_QUERY) -> Iterable[list]:
         yield items[i:i + size]
 
 
+def fetch_descriptions(client, titles: list[str]) -> dict[str, str]:
+    """The Commons description of each file, as plain text ("" when it has none)."""
+    out: dict[str, str] = {}
+    for chunk in _chunks(titles):
+        pages, renamed = _query(client, COMMONS_API, {
+            "prop": "imageinfo",
+            "iiprop": "extmetadata",
+            "iiextmetadatalanguage": "en",
+            "iiextmetadatafilter": "ImageDescription",
+            "redirects": 1,
+            "titles": "|".join(chunk),
+        })
+        by_title = {p["title"]: p for p in pages}
+        for title in chunk:
+            info = (by_title.get(_final(title, renamed), {}).get("imageinfo") or [{}])[0]
+            value = ((info.get("extmetadata") or {}).get("ImageDescription") or {}).get("value")
+            out[title] = plain_text(value)
+    return out
+
+
 class CommonsSource:
     name = "commons"
     site_name = "Wikimedia Commons"

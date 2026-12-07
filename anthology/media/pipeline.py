@@ -167,6 +167,8 @@ def _gather(
             for k in ("phash", *db.MEDIA_PATH_FIELDS):
                 item[k] = before.get(k) if same else None
             item["relevance_score"] = before.get("relevance_score")
+            if before.get("caption_edited_by") == "owner":
+                item["caption"] = before["caption"]
             items.append(item)
     # Approved items stay even when the source stops offering them.
     for key, decision in decisions.items():

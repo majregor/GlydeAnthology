@@ -231,6 +231,27 @@ def attribution_text(c: Candidate, author: str, site_name: str) -> str:
     return f'"{title}" by {author}, {license_text}, via {site_name}'
 
 
+DESCRIPTION_CHARS = 150  # longest description kept in a media caption
+
+
+def short_description(text: Optional[str], limit: int = DESCRIPTION_CHARS) -> str:
+    """A Commons description without markup, on one line, trimmed at a word."""
+    text = re.sub(r"<[^<>]*>", " ", text or "")
+    text = re.sub(r"\[\[(?:[^\[\]|]*\|)?([^\[\]]*)\]\]", r"\1", text)  # [[target|label]]
+    text = re.sub(r"\[https?://\S+\s*([^\]]*)\]", r"\1", text)             # [url label]
+    text = re.sub(r"\{\{[^{}]*\}\}|'{2,}", " ", text)
+    text = " ".join(text.split())
+    if len(text) > limit:
+        text = text[:limit + 1].rsplit(" ", 1)[0][:limit].rstrip(" ,;:.-") + "…"
+    return text
+
+
+def media_caption(description: Optional[str], label: Optional[str], attribution: Optional[str]) -> str:
+    """One line: description, depiction label, attribution. Built without AI."""
+    parts = [short_description(description).rstrip(" ."), label, attribution]
+    return " — ".join(" ".join(p.split()) for p in parts if p)
+
+
 def assess(c: Candidate, event: dict, rules: MediaRules, *, site_name: str, later_after: int) -> dict:
     """Everything about a file that does not depend on the other candidates.
 
@@ -246,6 +267,9 @@ def assess(c: Candidate, event: dict, rules: MediaRules, *, site_name: str, late
         reason = f"not a still image: {c.mime or 'unknown type'}"
     reason = reason or license_problem(c.license, c.non_free) or rules.decorative_reason(c, media_type)
     author = c.author or c.credit or "Unknown author"
+    label = depiction_label(c, media_type, made, event, kind, later_after)
+    attribution = attribution_text(c, author, site_name) if c.license else None
+    description = short_description(c.description)
     return {
         "origin": c.origin,
         "type": media_type,
@@ -258,11 +282,13 @@ def assess(c: Candidate, event: dict, rules: MediaRules, *, site_name: str, late
         "made_month": made.month if made else None,
         "made_day": made.day if made else None,
         "made_precision": made.precision if made else None,
-        "depiction_label": depiction_label(c, media_type, made, event, kind, later_after),
+        "depiction_label": label,
+        "description": description,
+        "caption": media_caption(description, label, attribution),
         "license": c.license or None,
         "license_url": c.license_url or None,
         "author": author,
-        "attribution": attribution_text(c, author, site_name) if c.license else None,
+        "attribution": attribution,
         "sensitive": int(rules.sensitive_for_event(event) or rules.sensitive_file_categories(c.categories)),
         "rejected_reason": reason,
         # not stored: used for ranking
