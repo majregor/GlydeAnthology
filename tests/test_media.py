@@ -527,7 +527,7 @@ class _BatchLoopingCommons:
         titles = form["titles"].split("|")
         self.calls.append(titles)
         if len(titles) > 1 or titles[0] in self.broken:
-            return {"continue": {"iistart": "2012-03-15T20:28:42Z", "continue": "||"}, "query": {"pages": []}}
+            return {"continue": {"iicontinue": "A.jpg|20120315202842", "continue": "||"}, "query": {"pages": []}}
         t = titles[0]
         return {"query": {"pages": [{"title": t, "imageinfo": [
             {"thumburl": f"https://thumb.example/{t}/800px", "url": f"https://orig.example/{t}"}]}]}}
@@ -553,3 +553,23 @@ def test_png_with_large_embedded_text_opens():
     Image.new("RGBA", (20, 10), (255, 0, 0, 128)).save(buf, "PNG", pnginfo=info)
     img = pipeline._open_rgb(buf.getvalue())
     assert img.mode == "RGB" and img.size == (20, 10)
+
+
+class _OldVersionsCommons:
+    """imageinfo for a file with older versions: Commons offers to page back through them."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def request_json(self, url, *, params=None, form=None, accept=None):
+        self.calls += 1
+        return {"continue": {"iistart": "2012-03-15T20:28:42Z", "continue": "||"},
+                "query": {"pages": [{"title": "File:A.jpg", "imageinfo": [{"thumburl": "https://thumb.example/A/800px"}]}]}}
+
+
+def test_older_file_versions_are_not_followed():
+    from anthology.media.commons import _query
+    api = _OldVersionsCommons()
+    pages, _renamed = _query(api, "https://commons.example/api", {"prop": "imageinfo", "titles": "File:A.jpg"})
+    assert api.calls == 1
+    assert pages[0]["imageinfo"][0]["thumburl"] == "https://thumb.example/A/800px"

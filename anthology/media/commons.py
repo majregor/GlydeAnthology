@@ -97,6 +97,11 @@ def _query(client, url: str, params: dict) -> tuple[list[dict], dict[str, str]]:
         if "continue" not in data:
             return list(pages.values()), renamed
         more = data["continue"]
+        if set(more) <= {"continue", "iistart"}:
+            # imageinfo only wants to page back through a file's older
+            # versions. Every query here needs just the current version,
+            # which is already in this answer, so stop.
+            return list(pages.values()), renamed
         token = json.dumps(more, sort_keys=True)
         if token in seen:
             # The API answered with a continuation it already gave: following
