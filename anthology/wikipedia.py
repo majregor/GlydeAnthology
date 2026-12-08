@@ -8,7 +8,10 @@
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from typing import Iterable, Optional
+from urllib.parse import quote
 
 from .httpclient import HttpError
 
@@ -110,3 +113,67 @@ def resolve_titles(client, titles: list[str]) -> dict[str, Optional[str]]:
                 hops += 1
             result[t] = by_title.get(final)
     return result
+
+
+# --- article text for drafting (CT-1) ---------------------------------------
+
+# Sections with no prose about the subject; the text ends where one starts.
+_END_SECTIONS = re.compile(
+    r"^==\s*(See also|Notes|References|Citations|Sources|Bibliography|Further reading|External links)\s*==\s*$",
+    re.M | re.I,
+)
+
+
+@dataclass
+class Article:
+    title: str
+    revision: int
+    text: str
+
+    @property
+    def url(self) -> str:
+        return f"https://en.wikipedia.org/wiki/{quote(self.title.replace(' ', '_'), safe='')}"
+
+    @property
+    def revision_url(self) -> str:
+        slug = quote(self.title.replace(" ", "_"), safe="")
+        return f"https://en.wikipedia.org/w/index.php?title={slug}&oldid={self.revision}"
+
+
+def cap_text(text: str, limit: int) -> str:
+    """The lead and first sections, at most `limit` characters, ending at a line or sentence."""
+    text = _END_SECTIONS.split(text)[0].strip()
+    if len(text) <= limit:
+        return text
+    head = text[:limit + 1]
+    cut = max(head.rfind("\n"), head.rfind(". ") + 1)
+    if cut < limit // 2:
+        cut = head.rfind(" ")
+    return head[:cut if cut > 0 else limit].rstrip()
+
+
+def fetch_article(client, title: str, max_chars: int) -> Article:
+    """Plain text and revision ID of an article, in one request so they match."""
+    data = client.request_json(MEDIAWIKI_API, params={
+        "action": "query",
+        "prop": "extracts|revisions",
+        "explaintext": 1,
+        "exsectionformat": "wiki",
+        "rvprop": "ids",
+        "titles": title,
+        "redirects": 1,
+        "format": "json",
+        "formatversion": 2,
+    })
+    err = data.get("error")
+    if err:
+        raise HttpError(f"MediaWiki error for {title}: {err.get('code')} {err.get('info', '')}".strip())
+    pages = data.get("query", {}).get("pages") or [{}]
+    page = pages[0]
+    if page.get("missing") or page.get("invalid"):
+        raise PageMissing(f"page not found: {title}", 404)
+    text = cap_text(page.get("extract") or "", max_chars)
+    revisions = page.get("revisions") or []
+    if not text or not revisions:
+        raise HttpError(f"no article text returned for {title}")
+    return Article(page.get("title") or title, int(revisions[0]["revid"]), text)

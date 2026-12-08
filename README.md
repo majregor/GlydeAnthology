@@ -6,9 +6,9 @@ in [`prd.md`](prd.md).
 
 ## What's built so far
 
-**Milestones 1 and 2 of 9, plus the first part of 3: the event backbone, wider
-discovery and images from Wikimedia Commons.** This is a command-line data
-pipeline that:
+**Milestones 1 and 2 of 9, plus the first parts of 3 and 4: the event backbone,
+wider discovery, images from Wikimedia Commons and drafted text.** This is a
+command-line data pipeline that:
 
 1. **Discovers events** through four channels: a sweep of Wikidata for
    well-known dated items, one time slice at a time (D1); articles linked from
@@ -32,6 +32,9 @@ pipeline that:
 8. **Collects images** from Wikimedia Commons with license and attribution,
    keeps the best few per event and stores them in three web sizes (see
    [Media](#media)).
+9. **Drafts a summary and caption** for each event with the Claude API, from its
+   Wikipedia article and stored facts, and builds media captions and learn-more
+   links (see [Captions](#captions)).
 
 Everything is stored in a local SQLite database and keyed by Wikidata ID, so
 re-running never creates duplicates, and your manual edits are never
@@ -43,7 +46,7 @@ overwritten.
 | --- | --- |
 | 3b. More media sources | Library of Congress, museums, Europeana, NASA, Openverse |
 | 3c. Relevance and video | Image-text relevance scoring and short video clips |
-| 4. Captions | Summaries, captions and source links; admin review screen |
+| 4b. Review screen | Admin screen to read, edit and approve drafted text |
 | 5. Timeline app v1 | The web app: scroll, zoom, cards, filters, share links |
 | 6–9 | People layer, balance pass, teaching features, hosting |
 
@@ -60,6 +63,7 @@ at zero until you run those channels. Gap-filling for thin coverage cells
 - `pytest` to run the tests
 - Internet access to Wikidata and Wikipedia for the real pipeline (the tests run
   offline)
+- An Anthropic API key in `ANTHROPIC_API_KEY` for the `captions` command
 
 ## Setup
 
@@ -96,8 +100,9 @@ python3 -m anthology seeds      #    D4: curated seed lists
 python3 -m anthology signals    # 3. fetch page views and incoming links from Wikipedia
 python3 -m anthology score      # 4. compute significance, tiers and status
 python3 -m anthology media      # 5. collect images (slow: many requests and downloads)
-python3 -m anthology coverage   # 6. show the coverage report
-python3 -m anthology export     # 7. write JSON for the app to ./export/
+python3 -m anthology captions   # 6. draft summaries and captions (needs an API key; try a few first)
+python3 -m anthology coverage   # 7. show the coverage report
+python3 -m anthology export     # 8. write JSON for the app to ./export/
 ```
 
 To try it on a small slice first, for example the 15th century:
@@ -122,6 +127,8 @@ python3 -m anthology sweep --from 1400 --to 1500
 | `media` | Collects images from Wikimedia Commons for events not done yet (see [Media](#media)). Each event is saved as it finishes, so a stopped run resumes; failed events are recorded and tried again next time. Exits with code 1 if any event failed. | `--limit N`; `--tiers 1 2 3`; `--redo QID ...` process these events again; `--refresh` process every eligible event again; `--dry-run` report what would be selected without downloading or storing anything |
 | `media-report` | Events with and without media by tier, selected items by type and license, rejections by reason, sensitive counts and failed events. | `--event QID` lists that event's items with their IDs |
 | `media-override` | `ID approve`, `ID reject` or `ID clear`: your decision on one media item. Later runs never overwrite it. | |
+| `captions` | Drafts a summary and caption for events not done yet, and stores their learn-more links and media captions (see [Captions](#captions)). Each event is saved as it finishes, so a stopped run resumes; failed events are recorded and tried again next time. Exits with code 1 if any event failed, and 2 if `ANTHROPIC_API_KEY` is not set. | `--limit N`; `--tiers 1 2 3`; `--redo QID ...` draft these events again; `--refresh` draft every eligible event again; `--redo-old-prompt` redo drafts from an older prompt version; `--dry-run` fetch the articles and estimate tokens without calling the Claude API or storing anything |
+| `captions-report` | Events with a draft, approved, needing a check, contested, skipped for lack of an article or failed, and total tokens used. | |
 | `export` | Writes `index.json` and `eras/<era>.json`. By default only approved events are exported. | `--out DIR`; `--include-unreviewed` |
 | `report` | Prints what a run found: new, changed, unchanged and rejected events, plus failed slices. | `--run ID` (default: latest) |
 | `backup` | Dumps the whole database, including your edits, to one JSON file. | `[path]` (default: `data/anthology.backup.json`) |
@@ -200,6 +207,58 @@ and 5,000 others with 1 come to about 7,500 items, or roughly 4 GB. This is an
 estimate, not a measurement. At one request per second a full first run takes
 more than a day; it can be stopped and restarted.
 
+## Captions
+
+`captions` uses the Claude API, which costs money. Set your key in the shell
+(never in a config file):
+
+```bash
+export ANTHROPIC_API_KEY="your key"
+```
+
+Run a small trial first:
+
+```bash
+python3 -m anthology captions --dry-run --limit 5   # no API call; expected tokens
+python3 -m anthology captions --limit 5             # draft five events
+python3 -m anthology captions-report                # flags and tokens used
+```
+
+Read the five drafts (they are in `export/` after `export`, or in the `texts`
+table), and multiply the token totals by your model's price to estimate a full
+run. Then run `python3 -m anthology captions` without `--limit`.
+
+By default it handles Tier 1 and 2 events that are `auto_approved`, `approved`
+or `needs_review`.
+
+- **Text:** a summary of one or two sentences under 40 words, and a caption of
+  120 to 250 words. The model is told to use only the English Wikipedia article
+  (the lead and first sections) and the stored title, kind, date, domains,
+  regions and parent event, and to say when something is disputed.
+- **Checks:** the length limits, and every year and number in the draft must
+  appear in those sources. A failing draft is retried once; if it fails again
+  it is stored with a "needs check" reason. The checks cannot tell whether other
+  statements are true, so read drafts before relying on them.
+- **Your edits:** every draft has status `draft`. Text marked as edited or
+  approved by you is never overwritten. There is no screen or command for
+  editing yet (Milestone 4b).
+- **Credit:** Wikipedia text is CC BY-SA, so each caption has a credit line
+  naming and linking the article revision it was based on.
+- **Media captions:** one line from the file's Commons description, its
+  depiction label and its attribution. No AI is used.
+- **Learn more:** Wikipedia, Wikidata and up to three of the item's "described
+  at URL" (P973) pages from museums, archives, libraries, universities,
+  government sites and the sites listed in `settings.toml`. Other sites are
+  left out.
+
+**Settings** are under `[captions]` in `config/settings.toml`: `model`,
+`max_tokens`, `min_interval_seconds` (pause between API requests),
+`max_source_chars` (article text sent per event), `tiers`, `statuses`, and the
+trusted site lists `museum_sites`, `archive_sites`, `encyclopedia_sites` and
+`primary_source_sites`. Rate-limit and overload answers are retried with
+backoff, using the `[http]` retry settings. The prompt version is
+`PROMPT_VERSION` in `anthology/captions.py`; raise it when you change the prompt.
+
 ## How events are scored and reviewed
 
 - **Score** = 0.4 × languages + 0.3 × page views + 0.2 × editorial lists +
@@ -224,7 +283,7 @@ change any code.
 
 | File | What it controls |
 | --- | --- |
-| `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes, coverage thresholds and targets, and under `[media]` which tiers and statuses get media, the candidate cap and batch size, minimum resolution, items kept per event, stored sizes and JPEG quality, duplicate and later-depiction thresholds and ranking weights |
+| `settings.toml` | File locations, Wikimedia contact and request pacing, the sweep's time slices and minimum popularity, page-view window, scoring weights and tier sizes, coverage thresholds and targets, and under `[media]` which tiers and statuses get media, the candidate cap and batch size, minimum resolution, items kept per event, stored sizes and JPEG quality, duplicate and later-depiction thresholds and ranking weights, and under `[captions]` the Claude model and limits (see [Captions](#captions)) |
 | `media.toml` | Keyword lists for media: decorative files, type detection, prehistoric artifacts, sites and reconstructions, and sensitive events and file categories |
 | `discovery.toml` | D2 timeline pages and the century and year ranges, D3 Vital Articles pages, and title patterns to skip (dates, other lists) |
 | `seeds.toml` | D4 curated lists: article titles, Wikidata IDs or reference pages whose links are candidates |
@@ -246,7 +305,7 @@ in the run report.
 
 | Path | Contents |
 | --- | --- |
-| `data/anthology.db` | The SQLite database: events, where each was found, manual overrides, runs and slices, the review queue, and media items, your media decisions and per-event media progress |
+| `data/anthology.db` | The SQLite database: events, where each was found, manual overrides, runs and slices, the review queue, media items, your media decisions and per-event media progress, and drafted text, learn-more links, per-event caption progress and API token use |
 | `data/reports/run-<id>.json` | One report per discovery run, including titles sent to the review queue |
 | `data/reports/coverage.json`, `coverage.md` | The latest coverage report |
 | `media/<event ID>/` | Downloaded images in three sizes |
@@ -257,13 +316,16 @@ The eras are Paleolithic, Neolithic, Ancient, Medieval, Early modern, Modern
 and Contemporary. Each exported event includes its Wikidata ID, title,
 description, kind, start and end dates with precision, display date, domains,
 regions, coordinates, parent event, tier, status, score and links to Wikipedia
-and Wikidata.
+and Wikidata, followed by up to three external learn-more links once `captions`
+has run. It also has `summary`, `caption`, `text_status` (`draft` or
+`approved`), `contested`, `needs_check` (the reason, or null), `credit` and
+`sources`; these are empty until the event has text.
 
 Each event also has a `media` list (empty when it has none) of selected and
 approved items: `type`, `files` (`thumbnail`, `medium` and `full` paths relative
 to the export folder), `width` and `height` of the original, `date_made`,
 `depiction_label`, `license`, `license_url`, `author`, `attribution`,
-`source_url` and `sensitive`. The export does not copy the images, so publish the
+`source_url`, `sensitive` and `caption` (one line). The export does not copy the images, so publish the
 media folder along with it.
 
 `data/`, `export/` and `media/` are ignored by git. Use `backup` to keep a copy of your
@@ -284,6 +346,8 @@ anthology/
   dates.py        BCE and deep-time dates, precision, display text, eras
   exclusions.py   loads the exclusion list
   media/          image collection: commons.py (source), rules.py, pipeline.py
+  captions.py     drafting, checks, learn-more links and media captions
+  claude.py       Anthropic Messages API client
   hierarchy.py    cached Wikidata class hierarchy and country lookups
   reclassify.py   re-applies exclusions, classes and regions to stored events
   export.py       per-era JSON export and full backup
@@ -301,11 +365,12 @@ python3 -m pytest -q
 ```
 
 The tests run offline against a fake Wikidata service in
-`tests/fake_wikidata.py`, a fake Wikipedia in `tests/fake_wikipedia.py` and a
-fake Commons in `tests/fake_commons.py`.
+`tests/fake_wikidata.py`, a fake Wikipedia in `tests/fake_wikipedia.py`, a
+fake Commons in `tests/fake_commons.py` and, for captions, a fake Claude API in
+`tests/fake_captions.py`.
 They cover dates, the exclusion list, storage and overrides, scoring and tiers,
 the sweep's retry, split and resume behaviour, the D2–D4 channels and review
-queue, the coverage report, media collection, and the export and command line.
+queue, the coverage report, media collection, captions, and the export and command line.
 
 ## Building the next milestones
 

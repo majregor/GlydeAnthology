@@ -9,10 +9,10 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from . import coverage, db, discovery, export, reclassify, scoring, signals, wikidata
+from . import captions, claude, coverage, db, discovery, export, reclassify, scoring, signals, wikidata
 from .config import Settings, load_settings
 from .exclusions import ExclusionList
-from .httpclient import HttpClient
+from .httpclient import HttpClient, no_redirect_transport
 from .media import build_sources, pipeline
 from .media.rules import MediaRules
 
@@ -110,6 +110,46 @@ def run_media_override(args, conn, media_dir: Path) -> None:
         print("run `media` to update this event's selection")
 
 
+def make_claude_http(settings: Settings) -> HttpClient:
+    h = settings.http
+    return HttpClient(
+        h.user_agent,  # the Wikimedia contact address is not sent to Anthropic
+        min_interval=settings.captions.min_interval_seconds,
+        max_retries=h.max_retries,
+        backoff_base=h.backoff_base_seconds,
+        timeout=h.timeout_seconds,
+        transport=no_redirect_transport,
+    )
+
+
+def run_captions_command(args, settings: Settings, conn, key: Optional[str]) -> int:
+    cfg = settings.captions
+    drafter = None if args.dry_run else claude.ClaudeClient(key, make_claude_http(settings),
+                                                            cfg.model, cfg.max_tokens)
+    try:
+        r = captions.run_captions(
+            conn, make_client(settings), drafter, cfg,
+            limit=args.limit, tiers=args.tiers, redo=args.redo, refresh=args.refresh,
+            old_prompt=args.redo_old_prompt, dry_run=args.dry_run, progress=print,
+        )
+    except ValueError as exc:
+        print(f"captions: {exc}", file=sys.stderr)
+        return 2
+    totals = db.token_totals(conn)
+    if r.dry_run:
+        print(f"dry run: {r.drafted} events would be drafted, {r.skipped} skipped (no article), "
+              f"{r.kept} kept as the owner's, {r.failed} failed; no Claude API call, nothing stored")
+        print(f"expected tokens: about {r.input_tokens:,} input and {r.output_tokens:,} output "
+              "(a draft that needs a retry costs about twice as much)")
+    else:
+        print(f"captions: {r.drafted} drafted ({r.flagged} need a check), {r.skipped} skipped (no article), "
+              f"{r.kept} kept as the owner's, {r.failed} failed")
+        print(f"tokens this run: {r.input_tokens:,} input, {r.output_tokens:,} output")
+    print(f"tokens recorded so far: {totals['input_tokens']:,} input, {totals['output_tokens']:,} output "
+          f"in {totals['calls']} calls")
+    return 1 if r.failed else 0
+
+
 def _parse_value(text: str):
     try:
         return json.loads(text)
@@ -186,9 +226,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("id", type=int, help="media item ID (see media-report --event)")
     p.add_argument("action", choices=("approve", "reject", "clear"))
 
+    p = sub.add_parser("captions", help="draft summaries and captions with the Claude API")
+    p.add_argument("--limit", type=int, help="process at most this many events")
+    p.add_argument("--tiers", type=int, nargs="+", choices=(1, 2, 3), help="tiers to process (default: 1 2)")
+    p.add_argument("--redo", nargs="+", metavar="QID", help="draft these events again")
+    p.add_argument("--refresh", action="store_true", help="draft every eligible event again")
+    p.add_argument("--redo-old-prompt", action="store_true",
+                   help="redo only the drafts made with an older prompt version")
+    p.add_argument("--dry-run", action="store_true",
+                   help="fetch sources and estimate tokens; no Claude API call, nothing stored")
+
+    sub.add_parser("captions-report", help="summarize drafted text and token use")
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
     settings = load_settings(args.config)
+    key = None
+    if args.command == "captions" and not args.dry_run:
+        try:
+            key = claude.api_key()  # checked before any work
+        except claude.KeyProblem as exc:
+            print(f"captions: {exc}", file=sys.stderr)
+            return 2
     conn = db.connect(args.db or settings.database)
     media_dir = args.media_dir or settings.media_dir
 
@@ -296,6 +355,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 parser.error(str(exc))
         conn.commit()
         print(f"{'cleared' if args.clear else 'set'} {args.field} on {args.qid}")
+        return 0
+
+    if args.command == "captions":
+        return run_captions_command(args, settings, conn, key)
+
+    if args.command == "captions-report":
+        print(captions.render_report(captions.captions_report(conn)))
         return 0
 
     if args.command == "media":

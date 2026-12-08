@@ -12,7 +12,7 @@ from typing import Any, Callable, Optional
 
 log = logging.getLogger(__name__)
 
-RETRY_STATUSES = {429, 500, 502, 503, 504}
+RETRY_STATUSES = {429, 500, 502, 503, 504, 529}  # 529: Anthropic overloaded
 
 
 class HttpError(Exception):
@@ -32,6 +32,20 @@ def urllib_transport(req: urllib.request.Request, timeout: float) -> tuple[int, 
     """Send a request; return (status, headers, body) without raising on HTTP errors."""
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, dict(resp.headers), resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, dict(exc.headers or {}), exc.read() if exc.fp else b""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def no_redirect_transport(req: urllib.request.Request, timeout: float) -> tuple[int, dict, bytes]:
+    """Like urllib_transport, but never follows a redirect, which would resend an API key."""
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as resp:
             return resp.status, dict(resp.headers), resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers or {}), exc.read() if exc.fp else b""
@@ -86,11 +100,18 @@ class HttpClient:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
         return self._send(url, data, headers, json.loads)
 
+    def post_json(self, url: str, payload: dict, *, headers: dict, secret: str = "") -> Any:
+        """POST a JSON body and decode a JSON answer. `secret` is removed from error text."""
+        all_headers = {"User-Agent": self.user_agent, "Accept": "application/json",
+                       "Content-Type": "application/json", **headers}
+        return self._send(url, json.dumps(payload).encode(), all_headers, json.loads, secret)
+
     def request_bytes(self, url: str) -> bytes:
         """GET a file, with the same rate limit and retries as JSON requests."""
         return self._send(url, None, {"User-Agent": self.user_agent}, bytes)
 
-    def _send(self, url: str, data: Optional[bytes], headers: dict, decode: Callable[[bytes], Any]) -> Any:
+    def _send(self, url: str, data: Optional[bytes], headers: dict, decode: Callable[[bytes], Any],
+              secret: str = "") -> Any:
         last_error: Optional[HttpError] = None
         for attempt in range(self.max_retries + 1):
             if attempt:
@@ -115,7 +136,9 @@ class HttpClient:
                 if ra and str(ra).isdigit():
                     last_error.retry_after = float(ra)  # type: ignore[attr-defined]
                 continue
-            if status >= 400:
+            if status >= 300:
+                if secret:  # before truncating, so no part of it survives
+                    body = body.replace(secret.encode(), b"[redacted]")
                 raise HttpError(f"HTTP {status} for {url[:200]}: {body[:300]!r}", status)
             try:
                 return decode(body)

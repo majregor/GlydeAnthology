@@ -105,6 +105,22 @@ class MediaSettings:
 
 
 @dataclass
+class CaptionSettings:
+    model: str = "claude-haiku-4-5"
+    max_tokens: int = 1024
+    min_interval_seconds: float = 1.0
+    max_source_chars: int = 12000
+    tiers: list[int] = field(default_factory=lambda: [1, 2])
+    statuses: list[str] = field(default_factory=lambda: ["auto_approved", "approved", "needs_review"])
+    # Sites trusted for learn-more links on top of museum, archive, library,
+    # university and government addresses, which are recognized by name.
+    museum_sites: list[str] = field(default_factory=list)
+    archive_sites: list[str] = field(default_factory=list)
+    encyclopedia_sites: list[str] = field(default_factory=list)
+    primary_source_sites: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Settings:
     database: Path
     export_dir: Path
@@ -124,6 +140,7 @@ class Settings:
     global_region: str = "Global"
     media_dir: Path = REPO_ROOT / "media"
     media: MediaSettings = field(default_factory=MediaSettings)
+    captions: CaptionSettings = field(default_factory=CaptionSettings)
 
 
 def expand_slices(blocks: list[dict]) -> list[tuple[int, int]]:
@@ -193,4 +210,5 @@ def load_settings(config_dir: Path | str | None = None) -> Settings:
         coverage=coverage,
         media_dir=_path("media_dir", "media"),
         media=MediaSettings(**raw.get("media", {})),
+        captions=CaptionSettings(**raw.get("captions", {})),
     )

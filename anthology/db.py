@@ -9,6 +9,9 @@
 - Media items are keyed by event, source and file, so re-runs never duplicate
   them. The owner's approve or reject lives in `media_overrides` and wins over
   every later run; `media_events` records which events are done.
+- Drafted text lives in `texts`; text the owner edited or approved is never
+  overwritten. `text_events` records which events are done, `text_calls` the
+  tokens of every Claude API call, and `links` each event's learn-more list.
 """
 
 from __future__ import annotations
@@ -188,6 +191,56 @@ CREATE TABLE IF NOT EXISTS media_events (
     error TEXT,
     updated_at TEXT NOT NULL
 );
+
+-- One summary and caption per event (the PRD's Text entity).
+CREATE TABLE IF NOT EXISTS texts (
+    qid TEXT PRIMARY KEY REFERENCES events(qid),
+    summary TEXT NOT NULL,
+    caption TEXT NOT NULL,
+    contested INTEGER NOT NULL DEFAULT 0,
+    sources TEXT NOT NULL DEFAULT '[]',   -- JSON: what the text was drafted from
+    credit TEXT,                          -- CC BY-SA credit line
+    status TEXT NOT NULL DEFAULT 'draft', -- draft or approved
+    needs_check TEXT,                     -- why a draft failed its checks
+    model TEXT,
+    prompt_version INTEGER,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    edited_by TEXT NOT NULL DEFAULT 'pipeline', -- pipeline or owner
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- One row per event the captions command has looked at: done, skipped, failed or pending.
+CREATE TABLE IF NOT EXISTS text_events (
+    qid TEXT PRIMARY KEY REFERENCES events(qid),
+    status TEXT NOT NULL,
+    error TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS text_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    qid TEXT NOT NULL,
+    model TEXT NOT NULL,
+    prompt_version INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+-- Learn-more links (the PRD's Link entity). origin: base, p973 or owner.
+CREATE TABLE IF NOT EXISTS links (
+    qid TEXT NOT NULL REFERENCES events(qid),
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (qid, url)
+);
 """
 
 # Columns a sweep writes. Their hash decides whether an event "changed".
@@ -224,6 +277,7 @@ MEDIA_COLUMNS = (
     "width", "height", "mime", "made_year", "made_month", "made_day", "made_precision",
     "depiction_label", "license", "license_url", "author", "attribution", "rejected_reason",
     "low_resolution", "sensitive", "quality_score", "relevance_score", "phash", "status",
+    "description", "caption",
 )
 _MEDIA_COLUMN_UPDATES = {c: f"UPDATE media SET {c} = ? WHERE id = ?" for c in MEDIA_COLUMNS}
 
@@ -242,6 +296,14 @@ def connect(path: Path | str) -> sqlite3.Connection:
     columns = {r["name"] for r in conn.execute("PRAGMA table_info(events)")}
     if "countries" not in columns:  # databases created before reclassify existed
         conn.execute("ALTER TABLE events ADD COLUMN countries TEXT")
+    media_columns = {r["name"] for r in conn.execute("PRAGMA table_info(media)")}
+    # Databases created before captions existed.
+    if "description" not in media_columns:
+        conn.execute("ALTER TABLE media ADD COLUMN description TEXT")
+    if "caption" not in media_columns:
+        conn.execute("ALTER TABLE media ADD COLUMN caption TEXT")
+    if "caption_edited_by" not in media_columns:
+        conn.execute("ALTER TABLE media ADD COLUMN caption_edited_by TEXT")
     return conn
 
 
@@ -546,6 +608,108 @@ def events_with_media(conn: sqlite3.Connection) -> set[str]:
     return {r["qid"] for r in conn.execute(
         "SELECT DISTINCT qid FROM media WHERE status = 'selected' AND full_path IS NOT NULL"
     )}
+
+
+def set_media_caption(conn: sqlite3.Connection, media_id: int, caption: str) -> None:
+    """The owner's wording for one media caption; later runs keep it."""
+    conn.execute(
+        "UPDATE media SET caption = ?, caption_edited_by = 'owner', updated_at = ? WHERE id = ?",
+        (caption, now(), media_id),
+    )
+
+
+# --- text and links ----------------------------------------------------------
+
+def text_for(conn: sqlite3.Connection, qid: str) -> Optional[dict]:
+    row = conn.execute("SELECT * FROM texts WHERE qid = ?", (qid,)).fetchone()
+    return None if row is None else {**dict(row), "sources": json.loads(row["sources"])}
+
+
+def text_is_owners(text: Optional[dict]) -> bool:
+    return text is not None and (text["status"] == "approved" or text["edited_by"] == "owner")
+
+
+def store_text(conn: sqlite3.Connection, qid: str, *, summary: str, caption: str, contested: bool,
+               sources: list[dict], credit: str, needs_check: Optional[str], model: str,
+               prompt_version: int, input_tokens: int, output_tokens: int) -> bool:
+    """Store a pipeline draft. Returns False, writing nothing, over the owner's text (NF-3)."""
+    ts = now()
+    cur = conn.execute(
+        """INSERT INTO texts (qid, summary, caption, contested, sources, credit, status, needs_check,
+                              model, prompt_version, input_tokens, output_tokens, edited_by,
+                              created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, 'pipeline', ?, ?)
+           ON CONFLICT (qid) DO UPDATE SET
+             summary = excluded.summary, caption = excluded.caption, contested = excluded.contested,
+             sources = excluded.sources, credit = excluded.credit, needs_check = excluded.needs_check,
+             model = excluded.model, prompt_version = excluded.prompt_version,
+             input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
+             updated_at = excluded.updated_at
+           WHERE texts.status != 'approved' AND texts.edited_by != 'owner'""",
+        (qid, summary, caption, int(contested), json.dumps(sources, ensure_ascii=False), credit, needs_check,
+         model, prompt_version, input_tokens, output_tokens, ts, ts),
+    )
+    return cur.rowcount > 0
+
+
+def edit_text(conn: sqlite3.Connection, qid: str, *, summary: Optional[str] = None,
+              caption: Optional[str] = None, contested: Optional[bool] = None, approve: bool = False) -> None:
+    """The owner's edit or approval of an event's text (for the review screen)."""
+    text = text_for(conn, qid)
+    if text is None:
+        raise ValueError(f"no text for {qid}")
+    conn.execute(
+        """UPDATE texts SET summary = ?, caption = ?, contested = ?, status = ?, needs_check = ?,
+             edited_by = 'owner', updated_at = ? WHERE qid = ?""",
+        (text["summary"] if summary is None else summary,
+         text["caption"] if caption is None else caption,
+         text["contested"] if contested is None else int(contested),
+         "approved" if approve else text["status"],
+         None if approve else text["needs_check"],
+         now(), qid),
+    )
+
+
+def mark_text_event(conn: sqlite3.Connection, qid: str, status: str, error: Optional[str] = None) -> None:
+    conn.execute(
+        """INSERT INTO text_events (qid, status, error, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (qid) DO UPDATE SET
+             status = excluded.status, error = excluded.error, updated_at = excluded.updated_at""",
+        (qid, status, error, now()),
+    )
+
+
+def record_text_call(conn: sqlite3.Connection, qid: str, model: str, prompt_version: int,
+                     input_tokens: int, output_tokens: int) -> None:
+    conn.execute(
+        "INSERT INTO text_calls (qid, model, prompt_version, input_tokens, output_tokens, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (qid, model, prompt_version, input_tokens, output_tokens, now()),
+    )
+
+
+def token_totals(conn: sqlite3.Connection) -> dict[str, int]:
+    return dict(conn.execute(
+        "SELECT COUNT(*) AS calls, COALESCE(SUM(input_tokens), 0) AS input_tokens, "
+        "COALESCE(SUM(output_tokens), 0) AS output_tokens FROM text_calls"
+    ).fetchone())
+
+
+def replace_links(conn: sqlite3.Connection, qid: str, links: list[dict]) -> None:
+    """Replace the pipeline's links for an event; links the owner added stay."""
+    ts = now()
+    conn.execute("DELETE FROM links WHERE qid = ? AND origin != 'owner'", (qid,))
+    for position, link in enumerate(links):
+        conn.execute(
+            "INSERT OR IGNORE INTO links (qid, url, title, kind, origin, position, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (qid, link["url"], link["title"], link["kind"], link["origin"], position, ts, ts),
+        )
+
+
+def links_for(conn: sqlite3.Connection, qid: str) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT * FROM links WHERE qid = ? ORDER BY origin != 'owner', position, url", (qid,))]
 
 
 # --- runs and resumability -------------------------------------------------

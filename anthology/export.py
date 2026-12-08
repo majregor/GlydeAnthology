@@ -11,10 +11,11 @@ from urllib.parse import quote
 
 from . import db
 from .dates import ERAS, era_of
+from .media.rules import media_caption
 
 PUBLISHED = ("auto_approved", "approved")
 BACKUP_TABLES = ("events", "discovery_records", "manual_overrides", "runs", "run_slices", "run_candidates", "review_queue",
-                 "media", "media_overrides", "media_events")
+                 "media", "media_overrides", "media_events", "texts", "text_events", "text_calls", "links")
 # Table names cannot be bound as SQL parameters, so each backup query is a
 # fixed literal rather than a string built at run time.
 _BACKUP_QUERIES = {
@@ -28,7 +29,12 @@ _BACKUP_QUERIES = {
     "media": "SELECT * FROM media",
     "media_overrides": "SELECT * FROM media_overrides",
     "media_events": "SELECT * FROM media_events",
+    "texts": "SELECT * FROM texts",
+    "text_events": "SELECT * FROM text_events",
+    "text_calls": "SELECT * FROM text_calls",
+    "links": "SELECT * FROM links",
 }
+MAX_LINKS = 5
 
 
 def _date(e: dict, prefix: str) -> dict | None:
@@ -37,11 +43,33 @@ def _date(e: dict, prefix: str) -> dict | None:
     return {p: e.get(f"{prefix}_{p}") for p in ("year", "month", "day", "precision")}
 
 
-def public_event(e: dict, channels: list[str]) -> dict:
+def base_links(e: dict) -> list[dict]:
     links = [{"title": "Wikidata", "url": f"https://www.wikidata.org/wiki/{e['qid']}", "kind": "encyclopedia"}]
     if e.get("enwiki_title"):
         slug = quote(e["enwiki_title"].replace(" ", "_"), safe="")
         links.insert(0, {"title": "Wikipedia", "url": f"https://en.wikipedia.org/wiki/{slug}", "kind": "encyclopedia"})
+    return links
+
+
+def public_text(text: dict | None) -> dict:
+    """The text fields of an exported event; empty when nothing is drafted."""
+    t = text or {}
+    return {
+        "summary": t.get("summary") or None,
+        "caption": t.get("caption") or None,
+        "text_status": t.get("status"),
+        "contested": bool(t.get("contested")),
+        "needs_check": t.get("needs_check"),
+        "credit": t.get("credit"),
+        "sources": t.get("sources") or [],
+    }
+
+
+def public_event(e: dict, channels: list[str], more_links: list[dict] = ()) -> dict:
+    links = base_links(e)
+    for link in more_links:
+        if len(links) < MAX_LINKS and link["url"] not in {x["url"] for x in links}:
+            links.append({k: link[k] for k in ("title", "url", "kind")})
     return {
         "id": e["qid"],
         "title": e["title"],
@@ -83,6 +111,7 @@ def public_media(m: dict, media_dir: Path, out_dir: Path) -> dict:
         "attribution": m["attribution"],
         "source_url": m["source_url"],
         "sensitive": bool(m["sensitive"]),
+        "caption": m["caption"] or media_caption(m["description"], m["depiction_label"], m["attribution"]),
     }
 
 
@@ -123,10 +152,15 @@ def export_app(
 
     media = _media_by_event(conn, Path(media_dir), out) if media_dir is not None else {}
 
+    more_links: dict[str, list[dict]] = {}
+    for r in conn.execute("SELECT * FROM links WHERE origin != 'base' ORDER BY qid, origin != 'owner', position, url"):
+        more_links.setdefault(r["qid"], []).append(dict(r))
+
     by_era: dict[str, list[dict]] = {slug: [] for slug, *_ in ERAS}
     periods = []
     for e in events:
-        pe = public_event(e, channels.get(e["qid"], []))
+        pe = public_event(e, channels.get(e["qid"], []), more_links.get(e["qid"], []))
+        pe.update(public_text(db.text_for(conn, e["qid"])))
         pe["media"] = media.get(e["qid"], [])
         by_era[era_of(e["start_year"])].append(pe)
         if e["kind"] == "period" or (e["kind"] == "process" and e.get("end_year") is not None):
