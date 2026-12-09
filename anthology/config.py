@@ -106,7 +106,15 @@ class MediaSettings:
 
 @dataclass
 class CaptionSettings:
-    model: str = "claude-haiku-4-5"
+    # "api": the Anthropic API with ANTHROPIC_API_KEY (paid per token).
+    # "claude-code": the Claude Code command-line tool on the owner's
+    # subscription, within its usage limits.
+    backend: str = "api"
+    model: str = "claude-haiku-5-5"
+    claude_code_command: str = "claude"
+    claude_code_model: str = "haiku"
+    claude_code_timeout_seconds: float = 300
+    claude_code_args: list[str] = field(default_factory=list)
     max_tokens: int = 1024
     min_interval_seconds: float = 1.0
     max_source_chars: int = 12000

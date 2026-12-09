@@ -119,9 +119,17 @@ weight_relevance = 1.0           # unused until image-text scoring (Milestone 3c
 variety_penalty = 0.35
 
 [captions]
-# Drafting uses the Claude API. The key is read only from the ANTHROPIC_API_KEY
-# environment variable; never put it in this file.
-model = "claude-haiku-4-5"       # fast and inexpensive
+# backend = "claude-code" uses the Claude Code tool (`claude`) signed in with
+# your Claude subscription, within its usage limits: when a limit is reached
+# the run stops, and the next run carries on from there.
+# backend = "api" uses the Anthropic API (paid per token). Its key is read only
+# from the ANTHROPIC_API_KEY environment variable; never put it in this file.
+backend = "claude-code"
+model = "claude-haiku-5-5"       # API model: fast and inexpensive
+claude_code_command = "claude"
+claude_code_model = "haiku"      # Claude Code model alias: haiku, sonnet or opus
+claude_code_timeout_seconds = 300
+claude_code_args = []            # extra arguments for `claude`, if ever needed
 max_tokens = 1024                # most output tokens per call
 min_interval_seconds = 1.0       # pause between Claude API requests
 max_source_chars = 12000         # Wikipedia text sent per event, from the top

@@ -258,6 +258,8 @@ def test_article_text_is_capped():
 def test_cli_needs_a_key_before_any_work_and_never_prints_it(tmp_path, monkeypatch, capsys):
     cfg = tmp_path / "config"
     shutil.copytree(DEFAULT_CONFIG_DIR, cfg)
+    settings_file = cfg / "settings.toml"  # this test is about the API backend
+    settings_file.write_text(settings_file.read_text().replace('backend = "claude-code"', 'backend = "api"'))
     args = ["--config", str(cfg), "--db", str(tmp_path / "a.db")]
     wiki, claude = FakeWikimedia(), FakeClaude()
     monkeypatch.setattr(cli, "make_client", lambda settings: wiki)

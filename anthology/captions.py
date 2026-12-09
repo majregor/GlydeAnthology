@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 from . import db, export
 from .claude import ClaudeClient, Reply
+from .claude_code import UsageLimitReached
 from .config import CaptionSettings
 from .media.commons import fetch_descriptions
 from .media.rules import media_caption, short_description
@@ -373,6 +374,8 @@ class CaptionResult:
     input_tokens: int = 0
     output_tokens: int = 0
     skipped_events: list[str] = field(default_factory=list)
+    # Why the run stopped early (the subscription's usage limit), if it did.
+    stopped: Optional[str] = None
 
 
 def select_events(
@@ -476,6 +479,15 @@ def run_captions(
             d = draft(conn, claude, qid, facts, article)
             result.input_tokens += d.input_tokens
             result.output_tokens += d.output_tokens
+            earlier = db.text_for(conn, qid)
+            if not d.summary and earlier and earlier.get("summary"):
+                # Neither answer could be read: keep the earlier draft rather
+                # than replacing it with empty text.
+                db.mark_text_event(conn, qid, "failed", f"unreadable answer, earlier draft kept: {d.needs_check}")
+                conn.commit()
+                result.failed += 1
+                progress(f"{qid}: failed: unreadable answer; the earlier draft was kept")
+                continue
             stored = db.store_text(
                 conn, qid, summary=d.summary, caption=d.caption, contested=d.contested,
                 sources=sources_for(qid, article), credit=credit_line(article), needs_check=d.needs_check,
@@ -491,6 +503,14 @@ def run_captions(
             result.drafted += 1
             result.flagged += d.needs_check is not None
             progress(f"{qid}: drafted" + (f", needs a check: {d.needs_check}" if d.needs_check else ""))
+        except UsageLimitReached as exc:
+            # The subscription's limit: stop here. The event is not marked
+            # failed, so the next run starts with it.
+            conn.rollback()
+            result.processed -= 1
+            result.stopped = str(exc)[:300]
+            progress(f"{qid}: stopped: {result.stopped}")
+            break
         except Exception as exc:  # one event's failure never stops the run
             conn.rollback()
             result.failed += 1

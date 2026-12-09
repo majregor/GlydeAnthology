@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from . import captions, claude, coverage, db, discovery, export, reclassify, scoring, signals, wikidata
+from . import captions, claude, claude_code, coverage, db, discovery, export, reclassify, scoring, signals, wikidata
 from .config import Settings, load_settings
 from .exclusions import ExclusionList
 from .httpclient import HttpClient, no_redirect_transport
@@ -124,8 +124,16 @@ def make_claude_http(settings: Settings) -> HttpClient:
 
 def run_captions_command(args, settings: Settings, conn, key: Optional[str]) -> int:
     cfg = settings.captions
-    drafter = None if args.dry_run else claude.ClaudeClient(key, make_claude_http(settings),
-                                                            cfg.model, cfg.max_tokens)
+    if args.dry_run:
+        drafter = None
+    elif cfg.backend == "claude-code":
+        drafter = claude_code.ClaudeCodeClient(
+            cfg.claude_code_model, command=cfg.claude_code_command,
+            timeout=cfg.claude_code_timeout_seconds, min_interval=cfg.min_interval_seconds,
+            extra_args=cfg.claude_code_args,
+        )
+    else:
+        drafter = claude.ClaudeClient(key, make_claude_http(settings), cfg.model, cfg.max_tokens)
     try:
         r = captions.run_captions(
             conn, make_client(settings), drafter, cfg,
@@ -145,6 +153,9 @@ def run_captions_command(args, settings: Settings, conn, key: Optional[str]) -> 
         print(f"captions: {r.drafted} drafted ({r.flagged} need a check), {r.skipped} skipped (no article), "
               f"{r.kept} kept as the owner's, {r.failed} failed")
         print(f"tokens this run: {r.input_tokens:,} input, {r.output_tokens:,} output")
+        if r.stopped:
+            print(f"stopped early: {r.stopped}")
+            print("run `captions` again once your Claude usage limit resets; it carries on from here")
     print(f"tokens recorded so far: {totals['input_tokens']:,} input, {totals['output_tokens']:,} output "
           f"in {totals['calls']} calls")
     return 1 if r.failed else 0
@@ -243,10 +254,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     settings = load_settings(args.config)
     key = None
     if args.command == "captions" and not args.dry_run:
-        try:
-            key = claude.api_key()  # checked before any work
-        except claude.KeyProblem as exc:
-            print(f"captions: {exc}", file=sys.stderr)
+        if settings.captions.backend == "claude-code":
+            problem = claude_code.check_installed(settings.captions.claude_code_command)
+            if problem:
+                print(f"captions: {problem}", file=sys.stderr)
+                return 2
+        elif settings.captions.backend == "api":
+            try:
+                key = claude.api_key()  # checked before any work
+            except claude.KeyProblem as exc:
+                print(f"captions: {exc}", file=sys.stderr)
+                return 2
+        else:
+            print(f"captions: unknown [captions] backend {settings.captions.backend!r}; "
+                  'use "api" or "claude-code"', file=sys.stderr)
             return 2
     conn = db.connect(args.db or settings.database)
     media_dir = args.media_dir or settings.media_dir

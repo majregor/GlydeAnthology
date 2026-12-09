@@ -63,7 +63,7 @@ at zero until you run those channels. Gap-filling for thin coverage cells
 - `pytest` to run the tests
 - Internet access to Wikidata and Wikipedia for the real pipeline (the tests run
   offline)
-- An Anthropic API key in `ANTHROPIC_API_KEY` for the `captions` command
+- For the `captions` command: Claude Code (`claude`) signed in with your Claude subscription (the default), or an Anthropic API key in `ANTHROPIC_API_KEY` with `backend = "api"`
 
 ## Setup
 
@@ -127,7 +127,7 @@ python3 -m anthology sweep --from 1400 --to 1500
 | `media` | Collects images from Wikimedia Commons for events not done yet (see [Media](#media)). Each event is saved as it finishes, so a stopped run resumes; failed events are recorded and tried again next time. Exits with code 1 if any event failed. | `--limit N`; `--tiers 1 2 3`; `--redo QID ...` process these events again; `--refresh` process every eligible event again; `--dry-run` report what would be selected without downloading or storing anything |
 | `media-report` | Events with and without media by tier, selected items by type and license, rejections by reason, sensitive counts and failed events. | `--event QID` lists that event's items with their IDs |
 | `media-override` | `ID approve`, `ID reject` or `ID clear`: your decision on one media item. Later runs never overwrite it. | |
-| `captions` | Drafts a summary and caption for events not done yet, and stores their learn-more links and media captions (see [Captions](#captions)). Each event is saved as it finishes, so a stopped run resumes; failed events are recorded and tried again next time. Exits with code 1 if any event failed, and 2 if `ANTHROPIC_API_KEY` is not set. | `--limit N`; `--tiers 1 2 3`; `--redo QID ...` draft these events again; `--refresh` draft every eligible event again; `--redo-old-prompt` redo drafts from an older prompt version; `--dry-run` fetch the articles and estimate tokens without calling the Claude API or storing anything |
+| `captions` | Drafts a summary and caption for events not done yet, and stores their learn-more links and media captions (see [Captions](#captions)). Each event is saved as it finishes, so a stopped run resumes; failed events are recorded and tried again next time. Exits with code 1 if any event failed, and 2 if the backend is not ready (no `claude` command, or no `ANTHROPIC_API_KEY` with the API backend). Stops early, without counting a failure, when the Claude subscription's usage limit is reached; run it again later to carry on. | `--limit N`; `--tiers 1 2 3`; `--redo QID ...` draft these events again; `--refresh` draft every eligible event again; `--redo-old-prompt` redo drafts from an older prompt version; `--dry-run` fetch the articles and estimate tokens without calling the Claude API or storing anything |
 | `captions-report` | Events with a draft, approved, needing a check, contested, skipped for lack of an article or failed, and total tokens used. | |
 | `export` | Writes `index.json` and `eras/<era>.json`. By default only approved events are exported. | `--out DIR`; `--include-unreviewed` |
 | `report` | Prints what a run found: new, changed, unchanged and rejected events, plus failed slices. | `--run ID` (default: latest) |
@@ -209,12 +209,19 @@ more than a day; it can be stopped and restarted.
 
 ## Captions
 
-`captions` uses the Claude API, which costs money. Set your key in the shell
-(never in a config file):
+`captions` drafts with Claude in one of two ways, set by `backend` under
+`[captions]` in `config/settings.toml`:
 
-```bash
-export ANTHROPIC_API_KEY="your key"
-```
+- `backend = "claude-code"` (the default) runs the Claude Code tool (`claude`)
+  once per call, signed in with your Claude subscription. Nothing extra is
+  paid, but your plan's usage limits apply: when a limit is reached the run
+  stops, and running `captions` again later carries on from the same event.
+  `ANTHROPIC_API_KEY` is removed from the tool's environment, because when it
+  is set Claude Code bills the API instead of the subscription. Choose the
+  model with `claude_code_model` (`haiku`, `sonnet` or `opus`).
+- `backend = "api"` uses the Anthropic API, paid per token. Set your key in the
+  shell for that command only, never in a config file or `.envrc`:
+  `ANTHROPIC_API_KEY="your key" python3 -m anthology captions`.
 
 Run a small trial first:
 
