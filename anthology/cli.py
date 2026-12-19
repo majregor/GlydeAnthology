@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from . import captions, claude, claude_code, coverage, db, discovery, export, reclassify, scoring, signals, wikidata
+from . import admin, captions, claude, claude_code, coverage, db, discovery, export, reclassify, scoring, signals, wikidata
 from .config import Settings, load_settings
 from .exclusions import ExclusionList
 from .httpclient import HttpClient, no_redirect_transport
@@ -249,6 +249,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     sub.add_parser("captions-report", help="summarize drafted text and token use")
 
+    p = sub.add_parser("admin", help="review events, text and media in a local web page")
+    p.add_argument("--host", default=admin.DEFAULT_HOST,
+                   help="address to listen on (default: %(default)s, this computer only)")
+    p.add_argument("--port", type=int, default=admin.DEFAULT_PORT, help="port (default: %(default)s)")
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
     settings = load_settings(args.config)
@@ -271,6 +276,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 2
     conn = db.connect(args.db or settings.database)
     media_dir = args.media_dir or settings.media_dir
+
+    if args.command == "admin":
+        conn.close()  # the server opens its own connection for each request
+        try:
+            return admin.serve(settings, args.db or settings.database, media_dir, host=args.host, port=args.port)
+        except OSError as exc:
+            print(f"admin: cannot listen on {args.host}:{args.port}: {exc}", file=sys.stderr)
+            return 2
 
     if args.command == "sweep":
         exclusions = ExclusionList.load(settings.config_dir / "exclusions.toml")
