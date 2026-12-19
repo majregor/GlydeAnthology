@@ -35,6 +35,8 @@ command-line data pipeline that:
 9. **Drafts a summary and caption** for each event with the Claude API, from its
    Wikipedia article and stored facts, and builds media captions and learn-more
    links (see [Captions](#captions)).
+10. **Has a review screen**, a local web page for checking and correcting
+    events, text and media (see [Review screen](#review-screen)).
 
 Everything is stored in a local SQLite database and keyed by Wikidata ID, so
 re-running never creates duplicates, and your manual edits are never
@@ -46,7 +48,6 @@ overwritten.
 | --- | --- |
 | 3b. More media sources | Library of Congress, museums, Europeana, NASA, Openverse |
 | 3c. Relevance and video | Image-text relevance scoring and short video clips |
-| 4b. Review screen | Admin screen to read, edit and approve drafted text |
 | 5. Timeline app v1 | The web app: scroll, zoom, cards, filters, share links |
 | 6–9 | People layer, balance pass, teaching features, hosting |
 
@@ -120,7 +121,7 @@ python3 -m anthology sweep --from 1400 --to 1500
 | `vital` | D3: the same for the Vital Articles pages listed in `discovery.toml`. | `--fresh` |
 | `seeds` | D4: the same for the curated lists in `seeds.toml`. | `--fresh` |
 | `coverage` | Prints and writes the coverage report: counts by era × region and era × domain, thin cells and targets. Every discovery run and `score` also writes it. | `--out DIR` |
-| `queue` | Lists candidates whose titles have no Wikidata item (the review queue). | `--resolved` shows entries that resolved on a later run |
+| `queue` | Lists candidates whose titles have no Wikidata item (the review queue). | `--resolved` shows entries that resolved on a later run or that you marked resolved |
 | `signals` | Fetches median monthly page views and incoming-link counts from English Wikipedia. Skips events refreshed recently. | `--force` refresh everything; `--limit N` |
 | `reclassify` | Re-applies the exclusion list, `classes.toml` mappings and the region rules to events already in the database, using each class's "subclass of" chain from Wikidata, so a rule on "city" also covers every kind of city. Fills in a missing region from where Wikidata says the event happened: its country, country of origin, jurisdiction or location. Events placed nowhere (no country and no coordinates), such as religions, sports and most inventions, get the `Global` region. Skips excluded events and events with manual overrides. The hierarchy and country lookups are cached in the database, so a second run makes no network requests. Run `score` afterwards to refresh tiers and statuses. | `--dry-run` reports what would change and writes nothing; `--refresh-countries` looks up again events whose earlier country lookup found nothing |
 | `score` | Combines the signals into a score, ranks events, and assigns tiers and statuses. | |
@@ -133,6 +134,7 @@ python3 -m anthology sweep --from 1400 --to 1500
 | `report` | Prints what a run found: new, changed, unchanged and rejected events, plus failed slices. | `--run ID` (default: latest) |
 | `backup` | Dumps the whole database, including your edits, to one JSON file. | `[path]` (default: `data/anthology.backup.json`) |
 | `override` | Sets a field by hand. Later runs never overwrite it. | `--clear` removes the override |
+| `admin` | Starts the [review screen](#review-screen) and prints its address. | `--port N` (default: 8765); `--host ADDRESS` (default: `127.0.0.1`, this computer only) |
 
 Global options go before the command: `--config DIR`, `--db PATH`,
 `--media-dir DIR`, and `-v` for detailed logging.
@@ -155,6 +157,51 @@ override: `title`, `kind`, `start_year`, `start_month`, `start_day`,
 `start_precision`, the matching `end_*` fields, `display_date`,
 `primary_domain`, `secondary_domains`, `regions`, `parent_qid`, `tier` and
 `status`.
+
+## Review screen
+
+```bash
+python3 -m anthology admin              # prints the address to open
+python3 -m anthology admin --port 9000
+```
+
+Stop it with Ctrl+C. It never runs the pipeline. It listens on this computer
+only; `--host` makes it listen elsewhere and prints a warning, because **the
+screen has no password**: anyone who can reach it can read and change your
+data. Open it by IP address, `localhost` or this computer's name; other host
+names are refused.
+
+- **Dashboard:** events by status and tier, captions by status, drafts that
+  need a check, contested drafts, events with no selected media, media waiting
+  for a decision (selected items you have neither approved nor rejected), open
+  review-queue titles and the missed targets of the latest coverage report.
+  Each links to its list. Events dropped by the exclusion list are not shown.
+- **Events:** filter by tier, status, era, domain, region, kind, caption
+  status, "needs a check", contested, "no media" and "no region", or search by
+  title or Wikidata ID. Sorted by rank (or date or title), 50 to a page. The
+  filters are in the address, so a list can be bookmarked. Tick events to
+  approve them and their texts together; a confirmation says how many will
+  change.
+- **Event page:** change the fields `override` can change (and clear
+  overrides), approve or reject the event, edit and approve the summary and
+  caption, approve or reject media and edit media captions. Changes are stored
+  as yours, so later runs keep them. A cleared override keeps its value until a
+  later run sets that field again. As with `media-override`, rejecting an item
+  deletes its files, and an approved item without files is downloaded on the
+  next `media` run. Candidates that are not selected have no stored thumbnail,
+  only a link to the source.
+- **Review queue:** mark a title resolved or dismissed. It then stays closed,
+  even when a later discovery run meets it again.
+
+Keyboard shortcuts on the event page (not while typing in a field). "Next" and
+"previous" follow the list you came from.
+
+| Key | Action |
+| --- | --- |
+| `a` | Approve the event and its text (including your unsaved text edits), then go to the next one |
+| `r` | Reject the event |
+| `n` | Next event |
+| `p` | Previous event |
 
 ## Media
 
@@ -247,8 +294,8 @@ or `needs_review`.
   it is stored with a "needs check" reason. The checks cannot tell whether other
   statements are true, so read drafts before relying on them.
 - **Your edits:** every draft has status `draft`. Text marked as edited or
-  approved by you is never overwritten. There is no screen or command for
-  editing yet (Milestone 4b).
+  approved by you is never overwritten. Edit and approve text on the
+  [review screen](#review-screen).
 - **Credit:** Wikipedia text is CC BY-SA, so each caption has a credit line
   naming and linking the article revision it was based on.
 - **Media captions:** one line from the file's Commons description, its
@@ -279,7 +326,7 @@ backoff, using the `[http]` retry settings. The prompt version is
     and no date conflict.
   - `needs_review`: everything else that passed the exclusion list.
   - `rejected`: matched the exclusion list.
-  - `approved`: set by you with `override`.
+  - `approved`: set by you with `override` or on the review screen.
 
 All weights and tier sizes can be changed in `config/settings.toml`.
 
@@ -358,6 +405,7 @@ anthology/
   hierarchy.py    cached Wikidata class hierarchy and country lookups
   reclassify.py   re-applies exclusions, classes and regions to stored events
   export.py       per-era JSON export and full backup
+  admin.py        the review screen: local web server and pages
   httpclient.py   rate-limited HTTP with retry and backoff
   config.py       loads the TOML files in config/
 config/           editable settings (see Configuration)
@@ -377,7 +425,8 @@ fake Commons in `tests/fake_commons.py` and, for captions, a fake Claude API in
 `tests/fake_captions.py`.
 They cover dates, the exclusion list, storage and overrides, scoring and tiers,
 the sweep's retry, split and resume behaviour, the D2–D4 channels and review
-queue, the coverage report, media collection, captions, and the export and command line.
+queue, the coverage report, media collection, captions, the review screen, and
+the export and command line.
 
 ## Building the next milestones
 

@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from .dates import HistDate
+from .dates import ERAS, HistDate
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS review_queue (
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
     last_run_id INTEGER,
+    closed_by TEXT,          -- 'owner' once the owner resolved or dismissed it
     PRIMARY KEY (channel, source, title)
 );
 
@@ -304,6 +305,9 @@ def connect(path: Path | str) -> sqlite3.Connection:
         conn.execute("ALTER TABLE media ADD COLUMN caption TEXT")
     if "caption_edited_by" not in media_columns:
         conn.execute("ALTER TABLE media ADD COLUMN caption_edited_by TEXT")
+    queue_columns = {r["name"] for r in conn.execute("PRAGMA table_info(review_queue)")}
+    if "closed_by" not in queue_columns:  # databases created before the review screen
+        conn.execute("ALTER TABLE review_queue ADD COLUMN closed_by TEXT")
     return conn
 
 
@@ -404,13 +408,18 @@ def queue_unresolved(
     conn: sqlite3.Connection, *, channel: str, source: str, title: str, reason: str,
     run_id: Optional[int] = None,
 ) -> None:
-    """Put a candidate without a Wikidata ID in the review queue (ED-1)."""
+    """Put a candidate without a Wikidata ID in the review queue (ED-1).
+
+    A title the owner resolved or dismissed stays closed.
+    """
     ts = now()
     conn.execute(
         """INSERT INTO review_queue (channel, source, title, reason, status, first_seen, last_seen, last_run_id)
            VALUES (?, ?, ?, ?, 'open', ?, ?, ?)
            ON CONFLICT (channel, source, title) DO UPDATE SET
-             reason = excluded.reason, status = 'open', last_seen = excluded.last_seen,
+             reason = excluded.reason,
+             status = CASE WHEN review_queue.closed_by = 'owner' THEN review_queue.status ELSE 'open' END,
+             last_seen = excluded.last_seen,
              last_run_id = excluded.last_run_id""",
         (channel, source, title, reason, ts, ts, run_id),
     )
@@ -429,6 +438,18 @@ def review_queue(conn: sqlite3.Connection, status: str = "open") -> list[dict]:
     return [dict(r) for r in conn.execute(
         "SELECT * FROM review_queue WHERE status = ? ORDER BY channel, source, title", (status,)
     )]
+
+
+def set_queue_status(conn: sqlite3.Connection, *, channel: str, source: str, title: str, status: str) -> bool:
+    """The owner's resolve or dismiss of an open title; later runs keep it closed."""
+    if status not in ("resolved", "dismissed"):
+        raise ValueError(f"unknown queue status {status!r}")
+    cur = conn.execute(
+        "UPDATE review_queue SET status = ?, closed_by = 'owner' "
+        "WHERE channel = ? AND source = ? AND title = ? AND status = 'open'",
+        (status, channel, source, title),
+    )
+    return cur.rowcount > 0
 
 
 def mark_excluded(conn: sqlite3.Connection, qid: str, reason: str) -> bool:
@@ -710,6 +731,139 @@ def replace_links(conn: sqlite3.Connection, qid: str, links: list[dict]) -> None
 def links_for(conn: sqlite3.Connection, qid: str) -> list[dict]:
     return [dict(r) for r in conn.execute(
         "SELECT * FROM links WHERE qid = ? ORDER BY origin != 'owner', position, url", (qid,))]
+
+
+# --- the review screen's lists --------------------------------------------
+
+# Events shown for review: everything not dropped by the exclusion list.
+_KEPT = "(e.excluded_reason IS NULL OR e.status != 'rejected')"
+_HAS_MEDIA = "EXISTS (SELECT 1 FROM media m WHERE m.qid = e.qid AND m.status = 'selected')"
+# Sort keys, all ascending and ending in the ID, so a place in a list can be
+# compared as one row value.
+_EVENT_SORTS = {
+    "rank": ("e.rank_score IS NULL", "-COALESCE(e.rank_score, 0)", "e.qid"),
+    "date": ("e.start_year IS NULL", "COALESCE(e.start_year, 0)", "COALESCE(e.start_month, 0)",
+             "COALESCE(e.start_day, 0)", "e.qid"),
+    "title": ("lower(COALESCE(e.title, ''))", "e.qid"),
+}
+_EVENTS_FROM = "FROM events e LEFT JOIN texts t ON t.qid = e.qid"
+
+
+def _event_where(filters: dict) -> tuple[str, list]:
+    """SQL for the review screen's filters; values are always bound."""
+    where, params = [_KEPT], []
+
+    def add(sql: str, *values: Any) -> None:
+        where.append(sql)
+        params.extend(values)
+
+    tier = filters.get("tier")
+    if tier == "none":
+        add("e.tier IS NULL")
+    elif tier == "12":
+        add("e.tier IN (1, 2)")
+    elif tier:
+        add("e.tier = ?", tier)
+    status = filters.get("status")
+    if status == "active":
+        add("e.status != 'rejected'")
+    elif status:
+        add("e.status = ?", status)
+    if filters.get("era"):
+        bounds = {slug: (lo, hi) for slug, _label, lo, hi in ERAS}.get(filters["era"])
+        if bounds:
+            add("e.start_year >= ? AND e.start_year < ?", *bounds)
+        else:
+            add("0")
+    if filters.get("domain"):
+        add("(e.primary_domain = ? OR EXISTS (SELECT 1 FROM json_each(e.secondary_domains) WHERE value = ?))",
+            filters["domain"], filters["domain"])
+    if filters.get("region"):
+        add("EXISTS (SELECT 1 FROM json_each(e.regions) WHERE value = ?)", filters["region"])
+    if filters.get("kind"):
+        add("e.kind = ?", filters["kind"])
+    caption = filters.get("caption")
+    if caption == "none":
+        add("t.qid IS NULL")
+    elif caption:
+        add("t.status = ?", caption)
+    if filters.get("check"):
+        add("t.needs_check IS NOT NULL")
+    if filters.get("contested"):
+        add("t.contested = 1")
+    if filters.get("nomedia"):
+        add(f"NOT {_HAS_MEDIA}")
+    if filters.get("noregion"):
+        add("e.regions = '[]'")
+    q = (filters.get("q") or "").strip()
+    if q:
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        add("(e.qid = ? OR e.title LIKE ? ESCAPE '\\')", q.upper(), like)
+    return " AND ".join(where), params
+
+
+def count_events(conn: sqlite3.Connection, filters: dict) -> int:
+    where, params = _event_where(filters)
+    sql = f"SELECT COUNT(*) {_EVENTS_FROM} WHERE {where}"  # fixed fragments; values are in params
+    return conn.execute(sql, params).fetchone()[0]
+
+
+def list_events(conn: sqlite3.Connection, filters: dict, *, sort: str = "rank",
+                limit: int = 50, offset: int = 0) -> list[dict]:
+    """One page of events, each with its text state and lead thumbnail."""
+    where, params = _event_where(filters)
+    order = ", ".join(_EVENT_SORTS.get(sort, _EVENT_SORTS["rank"]))
+    rows = conn.execute(
+        f"""SELECT e.*, t.status AS text_status, t.needs_check AS text_needs_check,
+                   t.contested AS text_contested,
+                   (SELECT COUNT(*) FROM media m WHERE m.qid = e.qid AND m.status = 'selected') AS media_count,
+                   (SELECT m.thumbnail_path FROM media m WHERE m.qid = e.qid AND m.status = 'selected'
+                      AND m.thumbnail_path IS NOT NULL ORDER BY m.quality_score DESC, m.id LIMIT 1) AS thumbnail
+            {_EVENTS_FROM} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?""",
+        [*params, limit, offset],
+    )
+    return [event_row_to_dict(r) for r in rows]
+
+
+def neighbor_event(conn: sqlite3.Connection, filters: dict, qid: str, *, sort: str = "rank",
+                   forward: bool = True) -> Optional[str]:
+    """The event after (or before) `qid` in a filtered list.
+
+    `qid` need not be in the list any more: its place is found from its sort key.
+    """
+    keys = _EVENT_SORTS.get(sort, _EVENT_SORTS["rank"])
+    key_sql = f"SELECT {', '.join(keys)} FROM events e WHERE e.qid = ?"  # keys come from _EVENT_SORTS
+    here = conn.execute(key_sql, (qid,)).fetchone()
+    if here is None:
+        return None
+    where, params = _event_where(filters)
+    order = ", ".join(k if forward else f"{k} DESC" for k in keys)
+    row = conn.execute(
+        f"SELECT e.qid {_EVENTS_FROM} WHERE {where} AND ({', '.join(keys)}) "
+        f"{'>' if forward else '<'} ({', '.join('?' * len(keys))}) ORDER BY {order} LIMIT 1",
+        [*params, *tuple(here)],
+    ).fetchone()
+    return None if row is None else row["qid"]
+
+
+# Selected items the owner has neither approved nor rejected.
+_WAITING_MEDIA = """FROM media m JOIN events e ON e.qid = m.qid
+    LEFT JOIN media_overrides o ON o.qid = m.qid AND o.source = m.source AND o.file = m.file
+    WHERE m.status = 'selected' AND o.decision IS NULL AND e.status != 'rejected'"""
+
+
+def count_waiting_media(conn: sqlite3.Connection) -> int:
+    sql = f"SELECT COUNT(*) {_WAITING_MEDIA}"  # a module constant
+    return conn.execute(sql).fetchone()[0]
+
+
+def waiting_media(conn: sqlite3.Connection, *, limit: int = 50, offset: int = 0) -> list[dict]:
+    """Media waiting for a decision, most important events first."""
+    return [dict(r) for r in conn.execute(
+        f"SELECT m.*, e.title AS event_title, e.tier AS event_tier {_WAITING_MEDIA} "
+        "ORDER BY e.rank_score IS NULL, e.rank_score DESC, e.qid, m.id LIMIT ? OFFSET ?",
+        (limit, offset),
+    )]
 
 
 # --- runs and resumability -------------------------------------------------
